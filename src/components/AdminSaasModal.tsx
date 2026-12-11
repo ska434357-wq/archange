@@ -34,9 +34,10 @@ import {
 import type {
   CodeEffectiveStatus,
   SaasCodeRecord,
+  SaasPlanMonths,
   SaasStats,
 } from '../types/saas';
-import { formatSaasDate } from '../utils/saasAuth';
+import { formatPlanLabel, formatSaasDate } from '../utils/saasAuth';
 
 interface AdminSaasModalProps {
   isOpen: boolean;
@@ -53,6 +54,7 @@ const EMPTY_STATS: SaasStats = {
   active: 0,
   expired: 0,
   revoked: 0,
+  plan7d: 0,
   plan6m: 0,
   plan12m: 0,
 };
@@ -88,7 +90,7 @@ export function AdminSaasModal({
   const [dashError, setDashError] = useState<string | null>(null);
 
   // Generator state
-  const [planMonths, setPlanMonths] = useState<6 | 12>(6);
+  const [planMonths, setPlanMonths] = useState<SaasPlanMonths>(0);
   const [count, setCount] = useState<number>(1);
   const [label, setLabel] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -661,8 +663,8 @@ export function AdminSaasModal({
                 </h2>
                 <p className="text-xs text-slate-500">
                   {isCloudModeActive
-                    ? 'Synchronisation Cloud Firestore active · Codes valables sur tous les déploiements'
-                    : 'Mode serveur local · Génération et suivi des abonnements 6 mois et 12 mois'}
+                    ? 'Synchronisation Cloud Firestore active · Essai 7 jours, 6 mois et 12 mois'
+                    : 'Mode serveur local · Génération et suivi des essais 7 jours, 6 mois et 12 mois'}
                 </p>
               </div>
             </div>
@@ -730,7 +732,7 @@ export function AdminSaasModal({
                   {stats.total}
                 </p>
                 <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                  {stats.plan6m} × 6m · {stats.plan12m} × 12m
+                  {stats.plan7d} × 7j · {stats.plan6m} × 6m · {stats.plan12m} × 12m
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -773,15 +775,26 @@ export function AdminSaasModal({
                 onSubmit={(e) => void handleGenerate(e)}
                 className="grid gap-4 md:grid-cols-12 md:items-end"
               >
-                <div className="md:col-span-4">
+                <div className="md:col-span-5">
                   <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Durée d'abonnement
+                    Durée d'accès
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPlanMonths(0)}
+                      className={`rounded-lg border px-2.5 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
+                        planMonths === 0
+                          ? 'border-sky-700 bg-sky-50 text-sky-900'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      7 jours (CP7J)
+                    </button>
                     <button
                       type="button"
                       onClick={() => setPlanMonths(6)}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                      className={`rounded-lg border px-2.5 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
                         planMonths === 6
                           ? 'border-sky-700 bg-sky-50 text-sky-900'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -792,7 +805,7 @@ export function AdminSaasModal({
                     <button
                       type="button"
                       onClick={() => setPlanMonths(12)}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                      className={`rounded-lg border px-2.5 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
                         planMonths === 12
                           ? 'border-sky-700 bg-sky-50 text-sky-900'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -823,7 +836,7 @@ export function AdminSaasModal({
                   </select>
                 </div>
 
-                <div className="md:col-span-4">
+                <div className="md:col-span-3">
                   <label
                     htmlFor="saas-gen-label"
                     className="block text-xs font-semibold text-slate-700 mb-1.5"
@@ -836,7 +849,7 @@ export function AdminSaasModal({
                     maxLength={60}
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
-                    placeholder="Ex. Promo Ouaga · Paiement Mobile Money"
+                    placeholder="Ex. Essai Promo Ouaga"
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-700 focus:outline-none"
                   />
                 </div>
@@ -864,7 +877,7 @@ export function AdminSaasModal({
                       onClick={() =>
                         void handleCopy(
                           newlyCreated
-                            .map((c) => `${c.code} (${c.planMonths} mois)`)
+                            .map((c) => `${c.code} (${formatPlanLabel(c.planMonths)})`)
                             .join('\n'),
                           'batch'
                         )
@@ -966,7 +979,8 @@ export function AdminSaasModal({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredCodes.map((rec) => {
-                        const inviteMsg = `Voici votre code d'accès Concours+ (${rec.planMonths} mois) : ${rec.code}\nConnectez-vous sur ${window.location.origin} pour démarrer vos révisions.`;
+                        const planText = formatPlanLabel(rec.planMonths);
+                        const inviteMsg = `Voici votre code d'accès Concours+ (${planText}) : ${rec.code}\nConnectez-vous sur ${window.location.origin} pour démarrer vos révisions.`;
 
                         return (
                           <tr key={rec.code} className="hover:bg-slate-50/60">
@@ -989,7 +1003,7 @@ export function AdminSaasModal({
                             </td>
 
                             <td className="px-4 py-3 font-medium text-slate-800 whitespace-nowrap tabular-nums">
-                              {rec.planMonths} mois
+                              {planText}
                             </td>
 
                             <td className="px-4 py-3 whitespace-nowrap">

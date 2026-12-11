@@ -8,6 +8,7 @@ import { ExplorerView } from './components/ExplorerView';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { ReviewView } from './components/ReviewView';
+import { ScreenProtection } from './components/ScreenProtection';
 import {
   SessionRunner,
   type ActiveSessionConfig,
@@ -45,6 +46,7 @@ import {
 } from './utils/bankStore';
 import {
   clearStoredSubscriberSession,
+  formatPlanLabel,
   formatSaasDate,
   isLicenseLocallyValid,
   loadStoredSubscriberSession,
@@ -476,189 +478,200 @@ export default function App() {
     );
   }
 
+  const watermarkLabel = saasSession
+    ? `Concours+ · ${saasSession.license.code}${saasSession.license.candidateName ? ` · ${saasSession.license.candidateName}` : ''}`
+    : 'Concours+ · Aperçu Administrateur';
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <TopBar
-        activeView={activeView}
-        onNavigate={handleNavigate}
-        onQuickStart={handleStartSprint}
-        onBrandTripleClick={() => setAdminModalOpen(true)}
-        reviewCount={reviewCount}
-      />
+    <>
+      <div className="protected-surface min-h-screen flex flex-col bg-slate-50 text-slate-900">
+        <TopBar
+          activeView={activeView}
+          onNavigate={handleNavigate}
+          onQuickStart={handleStartSprint}
+          onBrandTripleClick={() => setAdminModalOpen(true)}
+          reviewCount={reviewCount}
+        />
 
-      <div className="flex-1">
-        {activeView === 'session' && activeSession ? (
-          <SessionRunner
-            key={activeSession.id}
-            config={activeSession}
-            progress={progress}
-            onRecordSingleOutcome={handleRecordSingleOutcome}
-            onCompleteSession={handleCompleteSession}
-            onSavePausedExam={handleSavePausedExam}
-            onToggleBookmark={handleToggleBookmark}
-            onExit={() => {
-              const target =
-                activeSession.sessionKind === 'defi'
-                  ? 'challenges'
-                  : activeSession.sessionKind === 'concours_blanc'
-                    ? 'exams'
-                    : activeSession.sessionKind === 'thematique'
-                      ? 'subjects'
-                      : activeSession.sessionKind === 'rattrapage'
-                        ? 'review'
-                        : 'dashboard';
-              setActiveSession(null);
-              setActiveView(target);
-            }}
-          />
-        ) : activeView === 'subjects' ? (
-          <SubjectsView
-            progress={progress}
-            initialSubject={selectedSubject}
-            onStartQuiz={(cfg) => {
-              setActiveSession({
-                id: `subj-${Date.now()}`,
-                title: cfg.title,
-                questions: cfg.questions,
-                mode: cfg.mode,
-                sessionKind: 'thematique',
-                examNumber: null,
-                durationSecondsLimit: null,
-              });
-              setActiveView('session');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : activeView === 'study' ? (
-          <StudyHubView
-            progress={progress}
-            onRecordOutcome={handleRecordSingleOutcome}
-            onToggleBookmark={handleToggleBookmark}
-            onStartQuizFromSheet={(title, qs) => {
-              setActiveSession({
-                id: `sheet-${Date.now()}`,
-                title,
-                questions: qs,
-                mode: 'learning',
-                sessionKind: 'thematique',
-                examNumber: null,
-                durationSecondsLimit: null,
-              });
-              setActiveView('session');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : activeView === 'exams' ? (
-          <ConcoursBlancsView
-            progress={progress}
-            onStartExam={handleStartExam}
-            onViewOfficialCorrige={handleViewOfficialCorrige}
-          />
-        ) : activeView === 'challenges' ? (
-          <ChallengesView
-            user={user}
-            authReady={authReady}
-            syncStatus={syncStatus}
-            lastSyncIso={lastSyncIso}
-            onSignIn={() => void signInWithGoogle()}
-            onSignOut={() => void signOutUser()}
-            onManualSync={() => {
-              if (user) void runCloudPush(user, progress);
-            }}
-            onStartChallenge={handleStartChallenge}
-          />
-        ) : activeView === 'explorer' ? (
-          <ExplorerView
-            progress={progress}
-            onToggleBookmark={handleToggleBookmark}
-            onStartQuizFromSelection={(title, qs) => {
-              setActiveSession({
-                id: `custom-${Date.now()}`,
-                title,
-                questions: qs,
-                mode: 'learning',
-                sessionKind: 'thematique',
-                examNumber: null,
-                durationSecondsLimit: null,
-              });
-              setActiveView('session');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : activeView === 'review' ? (
-          <ReviewView
-            progress={progress}
-            onToggleBookmark={handleToggleBookmark}
-            onResetProgress={handleResetProgress}
-            onStartReviewSession={(title, qs) => {
-              setActiveSession({
-                id: `review-${Date.now()}`,
-                title,
-                questions: qs,
-                mode: 'learning',
-                sessionKind: 'rattrapage',
-                examNumber: null,
-                durationSecondsLimit: null,
-              });
-              setActiveView('session');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : (
-          <DashboardView
-            progress={progress}
-            onNavigate={handleNavigate}
-            onSelectSubject={(slug) => {
-              setSelectedSubject(slug);
-              setActiveView('subjects');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onStartSprint={handleStartSprint}
-            onStartExam={handleStartExam}
-            onReviewAttempt={handleReviewAttempt}
-            onStartMistakesReview={handleStartMistakesReview}
-          />
-        )}
-      </div>
-
-      <footer className="mt-16 border-t border-slate-200 bg-white py-6">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 px-4 text-xs text-slate-500 lg:flex-row lg:items-center sm:px-6 lg:px-8">
-          <div className="space-y-1">
-            <p>
-              Concours+ · Base pédagogique intégrale ({allQuestions.length.toLocaleString('fr-FR')} QCM · {allExams.length} Concours Blancs · Grand Livre & Grand Guide)
-            </p>
-            <p>
-              {user
-                ? `Synchronisé dans le Cloud (${user.displayName || user.email})`
-                : 'Sauvegarde locale active · Connectez-vous dans Défis · Cloud pour synchroniser'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {saasSession ? (
-              <span className="font-mono text-slate-600 tabular-nums">
-                Abonnement {saasSession.license.planMonths} mois · Valide jusqu'au{' '}
-                {formatSaasDate(saasSession.license.expiresAtIso)}
-              </span>
-            ) : (
-              <span className="font-semibold text-sky-800">
-                Mode Aperçu Administrateur
-              </span>
-            )}
-            <PWAInstallButton variant="inline" />
-            <button
-              type="button"
-              onClick={handleSaasLogout}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Déconnexion
-            </button>
-          </div>
+        <div className="flex-1">
+          {activeView === 'session' && activeSession ? (
+            <SessionRunner
+              key={activeSession.id}
+              config={activeSession}
+              progress={progress}
+              onRecordSingleOutcome={handleRecordSingleOutcome}
+              onCompleteSession={handleCompleteSession}
+              onSavePausedExam={handleSavePausedExam}
+              onToggleBookmark={handleToggleBookmark}
+              onExit={() => {
+                const target =
+                  activeSession.sessionKind === 'defi'
+                    ? 'challenges'
+                    : activeSession.sessionKind === 'concours_blanc'
+                      ? 'exams'
+                      : activeSession.sessionKind === 'thematique'
+                        ? 'subjects'
+                        : activeSession.sessionKind === 'rattrapage'
+                          ? 'review'
+                          : 'dashboard';
+                setActiveSession(null);
+                setActiveView(target);
+              }}
+            />
+          ) : activeView === 'subjects' ? (
+            <SubjectsView
+              progress={progress}
+              initialSubject={selectedSubject}
+              onStartQuiz={(cfg) => {
+                setActiveSession({
+                  id: `subj-${Date.now()}`,
+                  title: cfg.title,
+                  questions: cfg.questions,
+                  mode: cfg.mode,
+                  sessionKind: 'thematique',
+                  examNumber: null,
+                  durationSecondsLimit: null,
+                });
+                setActiveView('session');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : activeView === 'study' ? (
+            <StudyHubView
+              progress={progress}
+              onRecordOutcome={handleRecordSingleOutcome}
+              onToggleBookmark={handleToggleBookmark}
+              onStartQuizFromSheet={(title, qs) => {
+                setActiveSession({
+                  id: `sheet-${Date.now()}`,
+                  title,
+                  questions: qs,
+                  mode: 'learning',
+                  sessionKind: 'thematique',
+                  examNumber: null,
+                  durationSecondsLimit: null,
+                });
+                setActiveView('session');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : activeView === 'exams' ? (
+            <ConcoursBlancsView
+              progress={progress}
+              onStartExam={handleStartExam}
+              onViewOfficialCorrige={handleViewOfficialCorrige}
+            />
+          ) : activeView === 'challenges' ? (
+            <ChallengesView
+              user={user}
+              authReady={authReady}
+              syncStatus={syncStatus}
+              lastSyncIso={lastSyncIso}
+              onSignIn={() => void signInWithGoogle()}
+              onSignOut={() => void signOutUser()}
+              onManualSync={() => {
+                if (user) void runCloudPush(user, progress);
+              }}
+              onStartChallenge={handleStartChallenge}
+            />
+          ) : activeView === 'explorer' ? (
+            <ExplorerView
+              progress={progress}
+              onToggleBookmark={handleToggleBookmark}
+              onStartQuizFromSelection={(title, qs) => {
+                setActiveSession({
+                  id: `custom-${Date.now()}`,
+                  title,
+                  questions: qs,
+                  mode: 'learning',
+                  sessionKind: 'thematique',
+                  examNumber: null,
+                  durationSecondsLimit: null,
+                });
+                setActiveView('session');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : activeView === 'review' ? (
+            <ReviewView
+              progress={progress}
+              onToggleBookmark={handleToggleBookmark}
+              onResetProgress={handleResetProgress}
+              onStartReviewSession={(title, qs) => {
+                setActiveSession({
+                  id: `review-${Date.now()}`,
+                  title,
+                  questions: qs,
+                  mode: 'learning',
+                  sessionKind: 'rattrapage',
+                  examNumber: null,
+                  durationSecondsLimit: null,
+                });
+                setActiveView('session');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : (
+            <DashboardView
+              progress={progress}
+              onNavigate={handleNavigate}
+              onSelectSubject={(slug) => {
+                setSelectedSubject(slug);
+                setActiveView('subjects');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onStartSprint={handleStartSprint}
+              onStartExam={handleStartExam}
+              onReviewAttempt={handleReviewAttempt}
+              onStartMistakesReview={handleStartMistakesReview}
+            />
+          )}
         </div>
-      </footer>
 
-      <OfflineIndicator />
+        <footer className="mt-16 border-t border-slate-200 bg-white py-6">
+          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 px-4 text-xs text-slate-500 lg:flex-row lg:items-center sm:px-6 lg:px-8">
+            <div className="space-y-1">
+              <p>
+                Concours+ · Base pédagogique intégrale ({allQuestions.length.toLocaleString('fr-FR')} QCM · {allExams.length} Concours Blancs · Grand Livre & Grand Guide)
+              </p>
+              <p>
+                {user
+                  ? `Synchronisé dans le Cloud (${user.displayName || user.email})`
+                  : 'Sauvegarde locale active · Connectez-vous dans Défis · Cloud pour synchroniser'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {saasSession ? (
+                <span className="font-mono text-slate-600 tabular-nums">
+                  {formatPlanLabel(saasSession.license.planMonths)} · Valide jusqu'au{' '}
+                  {formatSaasDate(saasSession.license.expiresAtIso)}
+                </span>
+              ) : (
+                <span className="font-semibold text-sky-800">
+                  Mode Aperçu Administrateur
+                </span>
+              )}
+              <PWAInstallButton variant="inline" />
+              <button
+                type="button"
+                onClick={handleSaasLogout}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Déconnexion
+              </button>
+            </div>
+          </div>
+        </footer>
+
+        <OfflineIndicator />
+        <ScreenProtection
+          enabled={hasAppAccess}
+          watermarkText={watermarkLabel}
+          isAdminModalOpen={adminModalOpen}
+        />
+      </div>
       {adminModal}
-    </div>
+    </>
   );
 }

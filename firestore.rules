@@ -214,7 +214,7 @@ service cloud.firestore {
         ])
         && isValidCodeId(data.code)
         && data.planMonths is int
-        && data.planMonths in [6, 12]
+        && data.planMonths in [0, 6, 12]
         && data.label is string
         && data.label.size() <= 60
         && data.candidateName is string

@@ -20,12 +20,19 @@ import type {
   CodeEffectiveStatus,
   SaasAdminStatus,
   SaasCodeRecord,
+  SaasPlanMonths,
   SaasStats,
   SubscriptionLicense,
 } from '../types/saas';
 
 const ADMIN_EMAIL = 'akericsankara2@gmail.com';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function normalizePlanMonths(val: unknown): SaasPlanMonths {
+  if (val === 12) return 12;
+  if (val === 0) return 0;
+  return 6;
+}
 
 function computeEffectiveStatus(
   status: 'available' | 'active' | 'revoked',
@@ -42,13 +49,23 @@ function computeEffectiveStatus(
   return 'available';
 }
 
+function addDaysIso(baseDate: Date, days: number): string {
+  const d = new Date(baseDate.getTime());
+  d.setDate(d.getDate() + days);
+  return d.toISOString();
+}
+
 function addMonthsIso(baseDate: Date, months: number): string {
   const d = new Date(baseDate.getTime());
   d.setMonth(d.getMonth() + months);
   return d.toISOString();
 }
 
-function generateRandomCode(planMonths: 6 | 12): string {
+function computePlanExpiryIso(baseDate: Date, planMonths: SaasPlanMonths): string {
+  return planMonths === 0 ? addDaysIso(baseDate, 7) : addMonthsIso(baseDate, planMonths);
+}
+
+function generateRandomCode(planMonths: SaasPlanMonths): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   let block1 = '';
@@ -57,7 +74,8 @@ function generateRandomCode(planMonths: 6 | 12): string {
     block1 += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
     block2 += CODE_ALPHABET[bytes[i + 4] % CODE_ALPHABET.length];
   }
-  return `${planMonths === 12 ? 'CP12' : 'CP06'}-${block1}-${block2}`;
+  const prefix = planMonths === 12 ? 'CP12' : planMonths === 6 ? 'CP06' : 'CP7J';
+  return `${prefix}-${block1}-${block2}`;
 }
 
 function toHex(buf: ArrayBuffer): string {
@@ -217,7 +235,7 @@ export async function listCloudCodes(): Promise<{
       .map((d) => {
         const raw = d.data() as {
           code: string;
-          planMonths: 6 | 12;
+          planMonths: number;
           label: string;
           candidateName: string;
           status: 'available' | 'active' | 'revoked';
@@ -228,7 +246,7 @@ export async function listCloudCodes(): Promise<{
           lastAccessAtIso: string;
         };
         const expiresAtIso = raw.expiresAtIso || null;
-        const planMonths: 6 | 12 = raw.planMonths === 12 ? 12 : 6;
+        const planMonths = normalizePlanMonths(raw.planMonths);
         return {
           code: raw.code,
           planMonths,
@@ -251,6 +269,7 @@ export async function listCloudCodes(): Promise<{
       active: codes.filter((c) => c.effectiveStatus === 'active').length,
       expired: codes.filter((c) => c.effectiveStatus === 'expired').length,
       revoked: codes.filter((c) => c.effectiveStatus === 'revoked').length,
+      plan7d: codes.filter((c) => c.planMonths === 0).length,
       plan6m: codes.filter((c) => c.planMonths === 6).length,
       plan12m: codes.filter((c) => c.planMonths === 12).length,
     };
@@ -262,7 +281,7 @@ export async function listCloudCodes(): Promise<{
 }
 
 export async function generateCloudCodes(
-  planMonths: 6 | 12,
+  planMonths: SaasPlanMonths,
   count: number,
   label: string
 ): Promise<SaasCodeRecord[]> {
@@ -349,7 +368,7 @@ export async function redeemCloudCode(
 
   if (!/^[A-Z0-9-]{6,24}$/.test(code)) {
     throw new Error(
-      'Format de code invalide (ex. CP06-XXXX-XXXX ou CP12-XXXX-XXXX).'
+      'Format de code invalide (ex. CP7J-XXXX-XXXX, CP06-XXXX-XXXX ou CP12-XXXX-XXXX).'
     );
   }
 
@@ -370,7 +389,7 @@ export async function redeemCloudCode(
 
   const rec = snap.data() as {
     code: string;
-    planMonths: 6 | 12;
+    planMonths: number;
     label: string;
     candidateName: string;
     status: 'available' | 'active' | 'revoked';
@@ -382,6 +401,7 @@ export async function redeemCloudCode(
     throw new Error("Ce code d'accès a été révoqué par l'administrateur.");
   }
 
+  const planMonths = normalizePlanMonths(rec.planMonths);
   const now = new Date();
   const nowIso = now.toISOString();
   let activatedAtIso = rec.activatedAtIso;
@@ -390,7 +410,7 @@ export async function redeemCloudCode(
 
   if (rec.status === 'available') {
     activatedAtIso = nowIso;
-    expiresAtIso = addMonthsIso(now, rec.planMonths === 12 ? 12 : 6);
+    expiresAtIso = computePlanExpiryIso(now, planMonths);
     if (candidateName) {
       finalCandidateName = candidateName;
     }
@@ -429,10 +449,10 @@ export async function redeemCloudCode(
     token: `firestore:${rec.code}`,
     license: {
       code: rec.code,
-      planMonths: rec.planMonths === 12 ? 12 : 6,
+      planMonths,
       candidateName: finalCandidateName || rec.label || 'Candidat',
       activatedAtIso: activatedAtIso || nowIso,
-      expiresAtIso: expiresAtIso || addMonthsIso(now, rec.planMonths === 12 ? 12 : 6),
+      expiresAtIso: expiresAtIso || computePlanExpiryIso(now, planMonths),
     },
   };
 }
@@ -448,7 +468,7 @@ export async function verifyCloudLicense(
 
   const rec = snap.data() as {
     code: string;
-    planMonths: 6 | 12;
+    planMonths: number;
     label: string;
     candidateName: string;
     status: 'available' | 'active' | 'revoked';
@@ -463,7 +483,7 @@ export async function verifyCloudLicense(
     valid: true,
     license: {
       code: rec.code,
-      planMonths: rec.planMonths === 12 ? 12 : 6,
+      planMonths: normalizePlanMonths(rec.planMonths),
       candidateName: rec.candidateName || rec.label || 'Candidat',
       activatedAtIso: rec.activatedAtIso || null,
       expiresAtIso: rec.expiresAtIso || null,

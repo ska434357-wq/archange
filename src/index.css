@@ -21,3 +21,25 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+.protected-surface {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.protected-surface input,
+.protected-surface textarea,
+.protected-surface select,
+.protected-surface [data-allow-copy="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+@media print {
+  html,
+  body {
+    display: none !important;
+  }
+}

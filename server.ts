@@ -33,7 +33,7 @@ const SIGNING_SECRET = getOrCreateSigningSecret();
 
 interface AccessCodeRecord {
   code: string;
-  planMonths: 6 | 12;
+  planMonths: 0 | 6 | 12;
   label: string;
   candidateName: string;
   status: 'available' | 'active' | 'revoked';
@@ -138,7 +138,7 @@ function getBearerToken(req: Request): string | null {
   return authHeader.slice('Bearer '.length).trim() || null;
 }
 
-function generateAccessCode(planMonths: 6 | 12): string {
+function generateAccessCode(planMonths: 0 | 6 | 12): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = crypto.randomBytes(8);
   let block1 = '';
@@ -147,8 +147,14 @@ function generateAccessCode(planMonths: 6 | 12): string {
     block1 += alphabet[bytes[i] % alphabet.length];
     block2 += alphabet[bytes[i + 4] % alphabet.length];
   }
-  const prefix = planMonths === 12 ? 'CP12' : 'CP06';
+  const prefix = planMonths === 12 ? 'CP12' : planMonths === 6 ? 'CP06' : 'CP7J';
   return `${prefix}-${block1}-${block2}`;
+}
+
+function addDaysIso(baseDate: Date, days: number): string {
+  const d = new Date(baseDate.getTime());
+  d.setDate(d.getDate() + days);
+  return d.toISOString();
 }
 
 function addMonthsIso(baseDate: Date, months: number): string {
@@ -311,6 +317,7 @@ async function startServer() {
       active: codes.filter((c) => c.effectiveStatus === 'active').length,
       expired: codes.filter((c) => c.effectiveStatus === 'expired').length,
       revoked: codes.filter((c) => c.effectiveStatus === 'revoked').length,
+      plan7d: codes.filter((c) => c.planMonths === 0).length,
       plan6m: codes.filter((c) => c.planMonths === 6).length,
       plan12m: codes.filter((c) => c.planMonths === 12).length,
     };
@@ -320,7 +327,7 @@ async function startServer() {
 
   app.post('/api/saas/admin/codes', requireAdmin, (req: Request, res: Response) => {
     const rawPlan = Number(req.body?.planMonths);
-    const planMonths: 6 | 12 = rawPlan === 12 ? 12 : 6;
+    const planMonths: 0 | 6 | 12 = rawPlan === 12 ? 12 : rawPlan === 0 ? 0 : 6;
     const rawCount = Number(req.body?.count);
     const count = Number.isFinite(rawCount)
       ? Math.max(1, Math.min(20, Math.floor(rawCount)))
@@ -405,7 +412,7 @@ async function startServer() {
 
     if (!/^[A-Z0-9-]{6,24}$/.test(code)) {
       res.status(400).json({
-        error: 'Format de code invalide (ex. CP06-XXXX-XXXX ou CP12-XXXX-XXXX).',
+        error: 'Format de code invalide (ex. CP7J-XXXX-XXXX, CP06-XXXX-XXXX ou CP12-XXXX-XXXX).',
       });
       return;
     }
@@ -432,7 +439,8 @@ async function startServer() {
     if (rec.status === 'available') {
       rec.status = 'active';
       rec.activatedAtIso = nowIso;
-      rec.expiresAtIso = addMonthsIso(now, rec.planMonths);
+      rec.expiresAtIso =
+        rec.planMonths === 0 ? addDaysIso(now, 7) : addMonthsIso(now, rec.planMonths);
       if (candidateName) {
         rec.candidateName = candidateName;
       }
@@ -450,7 +458,10 @@ async function startServer() {
 
     const expMs = rec.expiresAtIso
       ? new Date(rec.expiresAtIso).getTime()
-      : now.getTime() + rec.planMonths * 30 * 24 * 60 * 60 * 1000;
+      : now.getTime() +
+        (rec.planMonths === 0
+          ? 7 * 24 * 60 * 60 * 1000
+          : rec.planMonths * 30 * 24 * 60 * 60 * 1000);
 
     const token = signToken({
       role: 'subscriber',

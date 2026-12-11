@@ -243,7 +243,7 @@
     },
     "SaasAccessCode": {
       "title": "SaasAccessCode",
-      "description": "Subscription access code (6 or 12 months) managed by the admin and activated by candidates.",
+      "description": "Subscription access code (7-day trial as planMonths=0, or 6/12 months) managed by the admin and activated by candidates.",
       "type": "object",
       "properties": {
         "code": {

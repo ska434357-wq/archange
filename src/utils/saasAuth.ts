@@ -58,6 +58,11 @@ export function formatSaasDate(iso: string | null): string {
   });
 }
 
+export function formatPlanLabel(planMonths: number): string {
+  if (planMonths === 0) return 'Essai 7 jours';
+  return `${planMonths} mois`;
+}
+
 /**
  * Triggers a callback on 3 rapid clicks or taps (works on both desktop and mobile touch).
  * Optionally calls onSingleClick after a brief debounce only when not part of a multi-click,

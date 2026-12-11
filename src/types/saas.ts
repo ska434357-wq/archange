@@ -1,6 +1,8 @@
+export type SaasPlanMonths = 0 | 6 | 12;
+
 export interface SubscriptionLicense {
   code: string;
-  planMonths: 6 | 12;
+  planMonths: SaasPlanMonths;
   candidateName: string;
   activatedAtIso: string | null;
   expiresAtIso: string | null;
@@ -10,7 +12,7 @@ export type CodeEffectiveStatus = 'available' | 'active' | 'expired' | 'revoked'
 
 export interface SaasCodeRecord {
   code: string;
-  planMonths: 6 | 12;
+  planMonths: SaasPlanMonths;
   label: string;
   candidateName: string;
   status: 'available' | 'active' | 'revoked';
@@ -28,6 +30,7 @@ export interface SaasStats {
   active: number;
   expired: number;
   revoked: number;
+  plan7d: number;
   plan6m: number;
   plan12m: number;
 }

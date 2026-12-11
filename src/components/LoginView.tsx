@@ -14,7 +14,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 const WHATSAPP_NUMBER_DISPLAY = '+226 76 12 78 09';
 const WHATSAPP_URL =
-  'https://wa.me/22676127809?text=Bonjour%2C%20je%20souhaite%20obtenir%20un%20code%20d%27acc%C3%A8s%20Concours%2B%20(6%20mois%20ou%2012%20mois).';
+  'https://wa.me/22676127809?text=Bonjour%2C%20je%20souhaite%20obtenir%20un%20code%20d%27acc%C3%A8s%20Concours%2B%20(essai%207%20jours%2C%206%20mois%20ou%2012%20mois).';
 
 interface LoginViewProps {
   onSuccess: (token: string, license: SubscriptionLicense) => void;
@@ -135,7 +135,7 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                       htmlFor="access-code-input"
                       className="block text-sm font-semibold text-slate-800"
                     >
-                      Code d'abonnement (6 mois ou 12 mois)
+                      Code d'accès (Essai 7 jours, 6 mois ou 12 mois)
                     </label>
                     <div className="relative mt-1.5">
                       <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -149,7 +149,7 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                           setCode(e.target.value.toUpperCase());
                           if (error) setError(null);
                         }}
-                        placeholder="CP06-XXXX-XXXX ou CP12-XXXX-XXXX"
+                        placeholder="CP7J-XXXX-XXXX, CP06-… ou CP12-…"
                         className="w-full rounded-lg border border-slate-300 bg-white py-3 pl-10 pr-4 font-mono text-sm font-medium tracking-wider text-slate-950 placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
                       />
                     </div>
@@ -199,9 +199,23 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Formules d'abonnement disponibles
                   </p>
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-sm font-semibold text-slate-900">
+                          Essai 7 jours
+                        </span>
+                        <span className="font-mono text-xs font-medium text-amber-800">
+                          CP7J-…
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Découverte complète de l'application pendant une semaine.
+                      </p>
+                    </div>
+
                     <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="text-sm font-semibold text-slate-900">
                           Accès 6 mois
                         </span>
@@ -215,7 +229,7 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                     </div>
 
                     <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="text-sm font-semibold text-slate-900">
                           Accès 12 mois
                         </span>
@@ -224,7 +238,7 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">
-                        Préparation annuelle complète, synchronisation et mode hors ligne.
+                        Préparation annuelle complète, synchro et mode hors ligne.
                       </p>
                     </div>
                   </div>
@@ -260,8 +274,9 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                   src="/src/assets/images/login_success_hero_1796948112734.jpg"
                   alt="Candidate souriante célébrant sa réussite aux concours dans une bibliothèque lumineuse"
                   referrerPolicy="no-referrer"
+                  draggable={false}
                   onError={() => setHeroImgFailed(true)}
-                  className="h-full w-full object-cover object-center"
+                  className="h-full w-full select-none object-cover object-center"
                 />
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-sky-900 via-sky-800 to-slate-900 p-10 text-center text-white">

@@ -1,0 +1,6 @@
+{
+  "name": "Concours+ — Grand Livre des Concours 2024",
+  "description": "Plateforme interactive d'entraînement et de préparation aux concours directs et professionnels du Burkina Faso basée sur la banque pédagogique du Grand Livre des Concours 2024.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

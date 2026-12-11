@@ -1,0 +1,632 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { AdminSaasModal } from './components/AdminSaasModal';
+import { ChallengesView } from './components/ChallengesView';
+import { ConcoursBlancsView } from './components/ConcoursBlancsView';
+import { DashboardView } from './components/DashboardView';
+import { ExplorerView } from './components/ExplorerView';
+import { LoginView } from './components/LoginView';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { ReviewView } from './components/ReviewView';
+import {
+  SessionRunner,
+  type ActiveSessionConfig,
+} from './components/SessionRunner';
+import { StudyHubView } from './components/StudyHubView';
+import { SubjectsView } from './components/SubjectsView';
+import { TopBar } from './components/TopBar';
+import { auth, signInWithGoogle, signOutUser } from './firebase';
+import {
+  pullAndMergeCloudProgress,
+  pushAttemptToCloud,
+  pushProgressToCloud,
+  submitChallengeEntry,
+  type CloudChallenge,
+} from './services/cloudSync';
+import type {
+  AppView,
+  ExamAttempt,
+  Question,
+  SubjectSlug,
+  UserProgress,
+} from './types/bank';
+import type { SubscriptionLicense } from './types/saas';
+import {
+  allExams,
+  allQuestions,
+  getDefaultProgress,
+  loadProgress,
+  questionById,
+  recordExamResult,
+  recordQuestionOutcome,
+  saveProgress,
+  toggleBookmarkInProgress,
+} from './utils/bankStore';
+import {
+  clearStoredSubscriberSession,
+  formatSaasDate,
+  isLicenseLocallyValid,
+  loadStoredSubscriberSession,
+  saveStoredSubscriberSession,
+  type StoredSubscriberSession,
+} from './utils/saasAuth';
+
+export default function App() {
+  const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
+  const [activeView, setActiveView] = useState<AppView>('dashboard');
+  const [selectedSubject, setSelectedSubject] =
+    useState<SubjectSlug>('actualites-burkina');
+  const [activeSession, setActiveSession] =
+    useState<ActiveSessionConfig | null>(null);
+
+  // SaaS Subscription & Hidden Admin Console state (adminToken stays strictly in React memory)
+  const [saasSession, setSaasSession] = useState<StoredSubscriberSession | null>(() => {
+    const stored = loadStoredSubscriberSession();
+    if (!stored) return null;
+    if (!isLicenseLocallyValid(stored.license)) {
+      clearStoredSubscriberSession();
+      return null;
+    }
+    return stored;
+  });
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminPreviewAccess, setAdminPreviewAccess] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+
+  // Firebase Auth & Cloud Sync state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<
+    'idle' | 'syncing' | 'synced' | 'error'
+  >('idle');
+  const [lastSyncIso, setLastSyncIso] = useState<string | null>(null);
+
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const syncTimerRef = useRef<number | null>(null);
+
+  const runCloudPush = useCallback(
+    async (targetUser: User, stateToSync: UserProgress) => {
+      setSyncStatus('syncing');
+      try {
+        await pushProgressToCloud(
+          targetUser.uid,
+          targetUser.displayName || targetUser.email?.split('@')[0] || 'Candidat',
+          stateToSync
+        );
+        setSyncStatus('synced');
+        setLastSyncIso(new Date().toISOString());
+      } catch {
+        setSyncStatus('error');
+      }
+    },
+    []
+  );
+
+  // Background verification of stored subscriber session when online (supports offline PWA grace)
+  useEffect(() => {
+    if (!saasSession) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    let cancelled = false;
+    void fetch('/api/saas/verify', {
+      headers: { Authorization: `Bearer ${saasSession.token}` },
+    })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.status === 401) {
+          clearStoredSubscriberSession();
+          setSaasSession(null);
+          return;
+        }
+        if (res.ok) {
+          const data = (await res.json()) as {
+            valid?: boolean;
+            license?: SubscriptionLicense;
+          };
+          if (data.valid && data.license) {
+            const updated: StoredSubscriberSession = {
+              token: saasSession.token,
+              license: data.license,
+            };
+            saveStoredSubscriberSession(updated);
+            setSaasSession(updated);
+          }
+        }
+      })
+      .catch(() => {
+        // Offline / network transient error: keep locally valid license active
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [saasSession?.token]);
+
+  // Auth listener + initial Cloud pull/merge on login
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (!nextUser) {
+        setSyncStatus('idle');
+        return;
+      }
+      setSyncStatus('syncing');
+      try {
+        const merged = await pullAndMergeCloudProgress(
+          nextUser.uid,
+          progressRef.current
+        );
+        saveProgress(merged);
+        setProgress(merged);
+        await pushProgressToCloud(
+          nextUser.uid,
+          nextUser.displayName || nextUser.email?.split('@')[0] || 'Candidat',
+          merged
+        );
+        setSyncStatus('synced');
+        setLastSyncIso(new Date().toISOString());
+      } catch {
+        setSyncStatus('error');
+      }
+    });
+    return unsub;
+  }, []);
+
+  const scheduleCloudSync = useCallback(
+    (nextState: UserProgress) => {
+      if (!user) return;
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+      syncTimerRef.current = window.setTimeout(() => {
+        void runCloudPush(user, nextState);
+      }, 1500);
+    },
+    [user, runCloudPush]
+  );
+
+  const reviewCount = useMemo(() => {
+    return Object.values(progress.questionStats).filter(
+      (s) => s.attempts > 0 && !s.lastCorrect
+    ).length;
+  }, [progress.questionStats]);
+
+  const handleNavigate = (view: AppView) => {
+    if (view !== 'session') {
+      setActiveSession(null);
+    }
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartSprint = () => {
+    const shuffled = [...allQuestions].sort(() => Math.random() - 0.5).slice(0, 15);
+    setActiveSession({
+      id: `sprint-${Date.now()}`,
+      title: 'Série rapide pluridisciplinaire (15 Q)',
+      questions: shuffled,
+      mode: 'learning',
+      sessionKind: 'sprint',
+      examNumber: null,
+      durationSecondsLimit: null,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartExam = (examNumber: number, resume = false) => {
+    const exam = allExams.find((e) => e.number === examNumber);
+    if (!exam) return;
+    const qs = exam.questionIds
+      .map((id) => questionById[id])
+      .filter((q): q is Question => Boolean(q));
+
+    const paused =
+      resume && progress.inProgressExam?.examNumber === examNumber
+        ? progress.inProgressExam
+        : null;
+
+    setActiveSession({
+      id: `cb-${examNumber}-${Date.now()}`,
+      title: exam.title,
+      questions: qs,
+      mode: 'exam',
+      sessionKind: 'concours_blanc',
+      examNumber: exam.number,
+      durationSecondsLimit: exam.durationMinutes * 60,
+      initialAnswers: paused?.answers,
+      initialFlagged: paused?.flaggedIds,
+      initialRemainingSeconds: paused?.remainingSeconds,
+      initialIndex: paused?.currentIndex,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartChallenge = (challenge: CloudChallenge) => {
+    let qs: Question[] = [];
+    if (challenge.examNumber > 0) {
+      const exam = allExams.find((e) => e.number === challenge.examNumber);
+      if (exam) {
+        qs = exam.questionIds
+          .map((id) => questionById[id])
+          .filter((q): q is Question => Boolean(q));
+      }
+    } else {
+      // Deterministic slice per challenge ID so every challenger gets the same questions
+      const pool = allQuestions.filter(
+        (q) =>
+          challenge.subjectSlug === 'all' || q.subject === challenge.subjectSlug
+      );
+      qs = pool.slice(0, challenge.questionCount);
+    }
+    if (qs.length === 0) return;
+
+    setActiveSession({
+      id: `defi-${challenge.id}-${Date.now()}`,
+      title: challenge.title,
+      questions: qs,
+      mode: 'exam',
+      sessionKind: 'defi',
+      examNumber: challenge.examNumber > 0 ? challenge.examNumber : null,
+      challengeId: challenge.id,
+      durationSecondsLimit: challenge.durationMinutes * 60,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleViewOfficialCorrige = (examNumber: number) => {
+    const exam = allExams.find((e) => e.number === examNumber);
+    if (!exam) return;
+    const qs = exam.questionIds
+      .map((id) => questionById[id])
+      .filter((q): q is Question => Boolean(q));
+
+    setActiveSession({
+      id: `cb-corrige-${examNumber}`,
+      title: exam.title,
+      questions: qs,
+      mode: 'exam',
+      sessionKind: 'concours_blanc',
+      examNumber: exam.number,
+      durationSecondsLimit: null,
+      viewOnlyCorrige: true,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleReviewAttempt = (attempt: ExamAttempt) => {
+    const qs = attempt.questionIds
+      .map((id) => questionById[id])
+      .filter((q): q is Question => Boolean(q));
+    setActiveSession({
+      id: attempt.id,
+      title: attempt.title,
+      questions: qs,
+      mode: 'exam',
+      sessionKind: attempt.mode,
+      examNumber: attempt.examNumber,
+      durationSecondsLimit: null,
+      viewOnlyCorrige: true,
+      existingAttempt: attempt,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartMistakesReview = () => {
+    const missed = Object.entries(progress.questionStats)
+      .filter(([, st]) => st.attempts > 0 && !st.lastCorrect)
+      .map(([id]) => questionById[id])
+      .filter((q): q is Question => Boolean(q));
+    if (missed.length === 0) {
+      handleNavigate('review');
+      return;
+    }
+    setActiveSession({
+      id: `rattrapage-${Date.now()}`,
+      title: `Session de rattrapage (${missed.length} Q)`,
+      questions: missed.slice(0, 30),
+      mode: 'learning',
+      sessionKind: 'rattrapage',
+      examNumber: null,
+      durationSecondsLimit: null,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleToggleBookmark = (questionId: string) => {
+    setProgress((prev) => {
+      const next = toggleBookmarkInProgress(prev, questionId);
+      scheduleCloudSync(next);
+      return next;
+    });
+  };
+
+  const handleRecordSingleOutcome = (questionId: string, correct: boolean) => {
+    setProgress((prev) => {
+      const next = recordQuestionOutcome(prev, questionId, correct);
+      scheduleCloudSync(next);
+      return next;
+    });
+  };
+
+  const handleCompleteSession = (attempt: ExamAttempt) => {
+    const currentChallengeId = activeSession?.challengeId;
+    setProgress((prev) => {
+      const next = recordExamResult(prev, attempt);
+      if (user) {
+        void runCloudPush(user, next);
+        void pushAttemptToCloud(user.uid, attempt);
+        if (currentChallengeId) {
+          void submitChallengeEntry({
+            uid: user.uid,
+            challengeId: currentChallengeId,
+            candidateName:
+              user.displayName || user.email?.split('@')[0] || 'Candidat',
+            correctCount: attempt.correctCount,
+            totalQuestions: attempt.totalQuestions,
+            scoreOutOf20: attempt.scoreOutOf20,
+            durationSeconds: attempt.durationSeconds,
+          });
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSavePausedExam = (state: UserProgress['inProgressExam']) => {
+    setProgress((prev) => {
+      const next = { ...prev, inProgressExam: state };
+      saveProgress(next);
+      return next;
+    });
+  };
+
+  const handleResetProgress = () => {
+    const empty = getDefaultProgress();
+    saveProgress(empty);
+    setProgress(empty);
+    if (user) {
+      void runCloudPush(user, empty);
+    }
+  };
+
+  const handleSaasLoginSuccess = (token: string, license: SubscriptionLicense) => {
+    const nextSession = { token, license };
+    saveStoredSubscriberSession(nextSession);
+    setSaasSession(nextSession);
+    setAdminPreviewAccess(false);
+    setActiveView('dashboard');
+  };
+
+  const handleSaasLogout = () => {
+    clearStoredSubscriberSession();
+    setSaasSession(null);
+    setAdminPreviewAccess(false);
+    setActiveSession(null);
+    setActiveView('dashboard');
+  };
+
+  const hasAppAccess = Boolean(saasSession) || (Boolean(adminToken) && adminPreviewAccess);
+
+  const adminModal = (
+    <AdminSaasModal
+      isOpen={adminModalOpen}
+      adminToken={adminToken}
+      hasAppAccess={hasAppAccess}
+      onSetAdminToken={(nextToken) => {
+        setAdminToken(nextToken);
+        if (!nextToken) {
+          setAdminPreviewAccess(false);
+        }
+      }}
+      onEnterAsAdmin={() => setAdminPreviewAccess(true)}
+      onClose={() => setAdminModalOpen(false)}
+    />
+  );
+
+  if (!hasAppAccess) {
+    return (
+      <>
+        <LoginView
+          onSuccess={handleSaasLoginSuccess}
+          onBrandTripleClick={() => setAdminModalOpen(true)}
+        />
+        <OfflineIndicator />
+        {adminModal}
+      </>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      <TopBar
+        activeView={activeView}
+        onNavigate={handleNavigate}
+        onQuickStart={handleStartSprint}
+        onBrandTripleClick={() => setAdminModalOpen(true)}
+        reviewCount={reviewCount}
+      />
+
+      <div className="flex-1">
+        {activeView === 'session' && activeSession ? (
+          <SessionRunner
+            key={activeSession.id}
+            config={activeSession}
+            progress={progress}
+            onRecordSingleOutcome={handleRecordSingleOutcome}
+            onCompleteSession={handleCompleteSession}
+            onSavePausedExam={handleSavePausedExam}
+            onToggleBookmark={handleToggleBookmark}
+            onExit={() => {
+              const target =
+                activeSession.sessionKind === 'defi'
+                  ? 'challenges'
+                  : activeSession.sessionKind === 'concours_blanc'
+                    ? 'exams'
+                    : activeSession.sessionKind === 'thematique'
+                      ? 'subjects'
+                      : activeSession.sessionKind === 'rattrapage'
+                        ? 'review'
+                        : 'dashboard';
+              setActiveSession(null);
+              setActiveView(target);
+            }}
+          />
+        ) : activeView === 'subjects' ? (
+          <SubjectsView
+            progress={progress}
+            initialSubject={selectedSubject}
+            onStartQuiz={(cfg) => {
+              setActiveSession({
+                id: `subj-${Date.now()}`,
+                title: cfg.title,
+                questions: cfg.questions,
+                mode: cfg.mode,
+                sessionKind: 'thematique',
+                examNumber: null,
+                durationSecondsLimit: null,
+              });
+              setActiveView('session');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : activeView === 'study' ? (
+          <StudyHubView
+            progress={progress}
+            onRecordOutcome={handleRecordSingleOutcome}
+            onToggleBookmark={handleToggleBookmark}
+            onStartQuizFromSheet={(title, qs) => {
+              setActiveSession({
+                id: `sheet-${Date.now()}`,
+                title,
+                questions: qs,
+                mode: 'learning',
+                sessionKind: 'thematique',
+                examNumber: null,
+                durationSecondsLimit: null,
+              });
+              setActiveView('session');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : activeView === 'exams' ? (
+          <ConcoursBlancsView
+            progress={progress}
+            onStartExam={handleStartExam}
+            onViewOfficialCorrige={handleViewOfficialCorrige}
+          />
+        ) : activeView === 'challenges' ? (
+          <ChallengesView
+            user={user}
+            authReady={authReady}
+            syncStatus={syncStatus}
+            lastSyncIso={lastSyncIso}
+            onSignIn={() => void signInWithGoogle()}
+            onSignOut={() => void signOutUser()}
+            onManualSync={() => {
+              if (user) void runCloudPush(user, progress);
+            }}
+            onStartChallenge={handleStartChallenge}
+          />
+        ) : activeView === 'explorer' ? (
+          <ExplorerView
+            progress={progress}
+            onToggleBookmark={handleToggleBookmark}
+            onStartQuizFromSelection={(title, qs) => {
+              setActiveSession({
+                id: `custom-${Date.now()}`,
+                title,
+                questions: qs,
+                mode: 'learning',
+                sessionKind: 'thematique',
+                examNumber: null,
+                durationSecondsLimit: null,
+              });
+              setActiveView('session');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : activeView === 'review' ? (
+          <ReviewView
+            progress={progress}
+            onToggleBookmark={handleToggleBookmark}
+            onResetProgress={handleResetProgress}
+            onStartReviewSession={(title, qs) => {
+              setActiveSession({
+                id: `review-${Date.now()}`,
+                title,
+                questions: qs,
+                mode: 'learning',
+                sessionKind: 'rattrapage',
+                examNumber: null,
+                durationSecondsLimit: null,
+              });
+              setActiveView('session');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : (
+          <DashboardView
+            progress={progress}
+            onNavigate={handleNavigate}
+            onSelectSubject={(slug) => {
+              setSelectedSubject(slug);
+              setActiveView('subjects');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onStartSprint={handleStartSprint}
+            onStartExam={handleStartExam}
+            onReviewAttempt={handleReviewAttempt}
+            onStartMistakesReview={handleStartMistakesReview}
+          />
+        )}
+      </div>
+
+      <footer className="mt-16 border-t border-slate-200 bg-white py-6">
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 px-4 text-xs text-slate-500 lg:flex-row lg:items-center sm:px-6 lg:px-8">
+          <div className="space-y-1">
+            <p>
+              Concours+ · Base pédagogique intégrale ({allQuestions.length.toLocaleString('fr-FR')} QCM · {allExams.length} Concours Blancs · Grand Livre & Grand Guide)
+            </p>
+            <p>
+              {user
+                ? `Synchronisé dans le Cloud (${user.displayName || user.email})`
+                : 'Sauvegarde locale active · Connectez-vous dans Défis · Cloud pour synchroniser'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {saasSession ? (
+              <span className="font-mono text-slate-600 tabular-nums">
+                Abonnement {saasSession.license.planMonths} mois · Valide jusqu'au{' '}
+                {formatSaasDate(saasSession.license.expiresAtIso)}
+              </span>
+            ) : (
+              <span className="font-semibold text-sky-800">
+                Mode Aperçu Administrateur
+              </span>
+            )}
+            <PWAInstallButton variant="inline" />
+            <button
+              type="button"
+              onClick={handleSaasLogout}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Déconnexion
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <OfflineIndicator />
+      {adminModal}
+    </div>
+  );
+}

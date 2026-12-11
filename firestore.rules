@@ -1,0 +1,284 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'bookmarks', 'totalMastered', 'totalAttempted', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'bookmarks', 'totalMastered', 'totalAttempted', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.bookmarks is list
+        && data.bookmarks.size() <= 200
+        && (data.bookmarks.size() == 0 || (data.bookmarks[0] is string && data.bookmarks[0].size() <= 128))
+        && data.totalMastered is int
+        && data.totalMastered >= 0
+        && data.totalMastered <= 5000
+        && data.totalAttempted is int
+        && data.totalAttempted >= 0
+        && data.totalAttempted <= 5000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserQuestionStats(data) {
+      return data.keys().hasAll(['uid', 'stats', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'stats', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.stats is map
+        && data.stats.size() <= 5000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudAttempt(data) {
+      return data.keys().hasAll([
+          'uid', 'mode', 'examNumber', 'title', 'totalQuestions',
+          'correctCount', 'scoreOutOf20', 'durationSeconds',
+          'questionIds', 'answers', 'dateIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'mode', 'examNumber', 'title', 'totalQuestions',
+          'correctCount', 'scoreOutOf20', 'durationSeconds',
+          'questionIds', 'answers', 'dateIso', 'createdAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.mode in ['concours_blanc', 'thematique', 'rattrapage', 'sprint', 'defi']
+        && data.examNumber is int
+        && data.examNumber >= 0
+        && data.examNumber <= 30
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.totalQuestions is int
+        && data.totalQuestions >= 1
+        && data.totalQuestions <= 200
+        && data.correctCount is int
+        && data.correctCount >= 0
+        && data.correctCount <= data.totalQuestions
+        && data.scoreOutOf20 is number
+        && data.scoreOutOf20 >= 0
+        && data.scoreOutOf20 <= 20
+        && data.durationSeconds is int
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 14400
+        && data.questionIds is list
+        && data.questionIds.size() >= 1
+        && data.questionIds.size() <= 200
+        && (data.questionIds[0] is string && data.questionIds[0].size() <= 128)
+        && data.answers is map
+        && data.answers.size() <= 200
+        && data.dateIso is string
+        && data.dateIso.size() >= 10
+        && data.dateIso.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChallenge(data) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'title', 'examNumber',
+          'subjectSlug', 'questionCount', 'durationMinutes', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'creatorName', 'title', 'examNumber',
+          'subjectSlug', 'questionCount', 'durationMinutes', 'status', 'createdAt'
+        ])
+        && data.creatorId is string
+        && data.creatorId == request.auth.uid
+        && isValidId(data.creatorId)
+        && data.creatorName is string
+        && data.creatorName.size() >= 1
+        && data.creatorName.size() <= 80
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 120
+        && data.examNumber is int
+        && data.examNumber >= 0
+        && data.examNumber <= 30
+        && data.subjectSlug is string
+        && data.subjectSlug.size() >= 1
+        && data.subjectSlug.size() <= 40
+        && data.questionCount is int
+        && data.questionCount >= 5
+        && data.questionCount <= 50
+        && data.durationMinutes is int
+        && data.durationMinutes >= 5
+        && data.durationMinutes <= 60
+        && data.status in ['open', 'closed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChallengeEntry(data, challengeId) {
+      return data.keys().hasAll([
+          'uid', 'challengeId', 'candidateName', 'correctCount',
+          'totalQuestions', 'scoreOutOf20', 'durationSeconds', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'challengeId', 'candidateName', 'correctCount',
+          'totalQuestions', 'scoreOutOf20', 'durationSeconds', 'submittedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.challengeId is string
+        && data.challengeId == challengeId
+        && isValidId(data.challengeId)
+        && data.candidateName is string
+        && data.candidateName.size() >= 1
+        && data.candidateName.size() <= 80
+        && data.totalQuestions is int
+        && data.totalQuestions >= 5
+        && data.totalQuestions <= 50
+        && data.correctCount is int
+        && data.correctCount >= 0
+        && data.correctCount <= data.totalQuestions
+        && data.scoreOutOf20 is number
+        && data.scoreOutOf20 >= 0
+        && data.scoreOutOf20 <= 20
+        && data.durationSeconds is int
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 7200
+        && data.submittedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bookmarks', 'totalMastered', 'totalAttempted', 'updatedAt']);
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      match /stats/{statDocId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(statDocId);
+        allow list: if isVerifiedOwner(userId) && isValidId(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(statDocId)
+          && isValidUserQuestionStats(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(statDocId)
+          && isValidUserQuestionStats(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(statDocId);
+      }
+
+      match /attempts/{attemptId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
+        allow list: if isVerifiedOwner(userId) && isValidId(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(attemptId)
+          && isValidCloudAttempt(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
+      }
+    }
+
+    match /challenges/{challengeId} {
+      allow get: if isVerifiedUser()
+        && isValidId(challengeId)
+        && (existing().status == 'open' || existing().creatorId == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (resource.data.status == 'open' || resource.data.creatorId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(challengeId)
+        && isValidChallenge(incoming())
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(challengeId)
+        && isValidChallenge(incoming())
+        && existing().creatorId == request.auth.uid
+        && existing().status == 'open'
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isVerifiedUser()
+        && isValidId(challengeId)
+        && existing().creatorId == request.auth.uid;
+
+      match /entries/{entryId} {
+        allow get: if isVerifiedUser()
+          && isValidId(challengeId)
+          && isValidId(entryId)
+          && exists(/databases/$(database)/documents/challenges/$(challengeId));
+        allow list: if isVerifiedUser()
+          && isValidId(challengeId)
+          && resource.data.challengeId == challengeId
+          && exists(/databases/$(database)/documents/challenges/$(challengeId));
+        allow create: if isVerifiedUser()
+          && isValidId(challengeId)
+          && isValidId(entryId)
+          && entryId == request.auth.uid
+          && isValidChallengeEntry(incoming(), challengeId)
+          && incoming().submittedAt == request.time
+          && get(/databases/$(database)/documents/challenges/$(challengeId)).data.status == 'open';
+        allow update: if isVerifiedUser()
+          && isValidId(challengeId)
+          && isValidId(entryId)
+          && entryId == request.auth.uid
+          && isValidChallengeEntry(incoming(), challengeId)
+          && incoming().uid == existing().uid
+          && incoming().challengeId == existing().challengeId
+          && incoming().submittedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['candidateName', 'correctCount', 'totalQuestions', 'scoreOutOf20', 'durationSeconds', 'submittedAt'])
+          && get(/databases/$(database)/documents/challenges/$(challengeId)).data.status == 'open';
+        allow delete: if isVerifiedUser()
+          && isValidId(challengeId)
+          && isValidId(entryId)
+          && entryId == request.auth.uid;
+      }
+    }
+  }
+}

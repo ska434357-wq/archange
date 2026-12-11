@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Candidate profile summary and bounded bookmarks synced across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Bounded list of bookmarked question IDs (max 200)."
+        },
+        "totalMastered": {
+          "type": "integer"
+        },
+        "totalAttempted": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "bookmarks", "totalMastered", "totalAttempted", "updatedAt"]
+    },
+    "UserQuestionStats": {
+      "title": "UserQuestionStats",
+      "description": "Per-question mastery map for cloud synchronization.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stats": {
+          "type": "object",
+          "description": "Map of questionId to { attempts, correct, lastCorrect, lastAttemptIso }."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "stats", "updatedAt"]
+    },
+    "CloudExamAttempt": {
+      "title": "CloudExamAttempt",
+      "description": "Completed exam or quiz attempt stored under the candidate's private history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["concours_blanc", "thematique", "rattrapage", "sprint", "defi"]
+        },
+        "examNumber": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "scoreOutOf20": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "questionIds": {
+          "type": "array"
+        },
+        "answers": {
+          "type": "object"
+        },
+        "dateIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "mode",
+        "examNumber",
+        "title",
+        "totalQuestions",
+        "correctCount",
+        "scoreOutOf20",
+        "durationSeconds",
+        "questionIds",
+        "answers",
+        "dateIso",
+        "createdAt"
+      ]
+    },
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Shared candidate challenge based on a Concours Blanc or subject sprint.",
+      "type": "object",
+      "properties": {
+        "creatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "examNumber": {
+          "type": "integer"
+        },
+        "subjectSlug": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "questionCount": {
+          "type": "integer"
+        },
+        "durationMinutes": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "creatorId",
+        "creatorName",
+        "title",
+        "examNumber",
+        "subjectSlug",
+        "questionCount",
+        "durationMinutes",
+        "status",
+        "createdAt"
+      ]
+    },
+    "ChallengeEntry": {
+      "title": "ChallengeEntry",
+      "description": "Candidate leaderboard submission for a specific challenge.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "challengeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "candidateName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "scoreOutOf20": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "challengeId",
+        "candidateName",
+        "correctCount",
+        "totalQuestions",
+        "scoreOutOf20",
+        "durationSeconds",
+        "submittedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private candidate profile and bounded bookmarks."
+    },
+    "/users/{userId}/stats/{statDocId}": {
+      "schema": { "$ref": "#/entities/UserQuestionStats" },
+      "description": "Per-question mastery map for multi-device sync."
+    },
+    "/users/{userId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/CloudExamAttempt" },
+      "description": "Candidate's completed exam and quiz attempts."
+    },
+    "/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/Challenge" },
+      "description": "Publicly listable candidate challenges when status is open."
+    },
+    "/challenges/{challengeId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/ChallengeEntry" },
+      "description": "Candidate score submissions for a challenge (entryId == uid)."
+    }
+  }
+}

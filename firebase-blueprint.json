@@ -218,6 +218,94 @@
         "durationSeconds",
         "submittedAt"
       ]
+    },
+    "SaasAdminConfig": {
+      "title": "SaasAdminConfig",
+      "description": "Salted PBKDF2 hash configuration for the hidden SaaS admin dashboard PIN, readable only by the verified admin.",
+      "type": "object",
+      "properties": {
+        "pinSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pinSalt", "pinHash", "updatedAt"]
+    },
+    "SaasAccessCode": {
+      "title": "SaasAccessCode",
+      "description": "Subscription access code (6 or 12 months) managed by the admin and activated by candidates.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "planMonths": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "candidateName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "active", "revoked"]
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "activatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "expiresAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "revokedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastAccessAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "planMonths",
+        "label",
+        "candidateName",
+        "status",
+        "createdAtIso",
+        "activatedAtIso",
+        "expiresAtIso",
+        "revokedAtIso",
+        "lastAccessAtIso",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -240,6 +328,14 @@
     "/challenges/{challengeId}/entries/{entryId}": {
       "schema": { "$ref": "#/entities/ChallengeEntry" },
       "description": "Candidate score submissions for a challenge (entryId == uid)."
+    },
+    "/saas_admin/{docId}": {
+      "schema": { "$ref": "#/entities/SaasAdminConfig" },
+      "description": "Private admin PIN hash configuration accessible only to the verified admin account."
+    },
+    "/saas_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/SaasAccessCode" },
+      "description": "SaaS subscription access codes (6m / 12m), listable/manageable only by admin and redeemable by exact code."
     }
   }
 }

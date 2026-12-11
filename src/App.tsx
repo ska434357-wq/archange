@@ -23,6 +23,7 @@ import {
   submitChallengeEntry,
   type CloudChallenge,
 } from './services/cloudSync';
+import { verifyCloudLicense } from './services/saasService';
 import type {
   AppView,
   ExamAttempt,
@@ -109,11 +110,42 @@ export default function App() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     let cancelled = false;
+    if (saasSession.token.startsWith('firestore:')) {
+      void verifyCloudLicense(saasSession.license.code)
+        .then((res) => {
+          if (cancelled) return;
+          if (!res.valid) {
+            clearStoredSubscriberSession();
+            setSaasSession(null);
+            return;
+          }
+          if (res.license) {
+            const updated: StoredSubscriberSession = {
+              token: saasSession.token,
+              license: res.license,
+            };
+            saveStoredSubscriberSession(updated);
+            setSaasSession(updated);
+          }
+        })
+        .catch(() => {
+          // Offline / transient network error: keep locally valid license active
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
     void fetch('/api/saas/verify', {
       headers: { Authorization: `Bearer ${saasSession.token}` },
     })
       .then(async (res) => {
         if (cancelled) return;
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          return;
+        }
         if (res.status === 401) {
           clearStoredSubscriberSession();
           setSaasSession(null);

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Ban,
   Check,
   CheckCircle2,
   Clock,
+  Cloud,
   Copy,
   KeyRound,
   Lock,
+  LogIn,
   Plus,
   RefreshCw,
   Search,
@@ -16,9 +19,20 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { auth, signInWithGoogle, signOutUser } from '../firebase';
+import {
+  claimCloudAdminPin,
+  deleteCloudCode,
+  generateCloudCodes,
+  getCloudAdminPinStatus,
+  isFirebaseAdminSignedIn,
+  listCloudCodes,
+  probeApiBackend,
+  revokeCloudCode,
+  verifyCloudAdminPin,
+} from '../services/saasService';
 import type {
   CodeEffectiveStatus,
-  SaasAdminStatus,
   SaasCodeRecord,
   SaasStats,
 } from '../types/saas';
@@ -43,6 +57,8 @@ const EMPTY_STATS: SaasStats = {
   plan12m: 0,
 };
 
+const CLOUD_ADMIN_TOKEN = 'cloud-admin';
+
 export function AdminSaasModal({
   isOpen,
   adminToken,
@@ -51,13 +67,19 @@ export function AdminSaasModal({
   onEnterAsAdmin,
   onClose,
 }: AdminSaasModalProps) {
-  // PIN auth state
-  const [adminStatus, setAdminStatus] = useState<SaasAdminStatus | null>(null);
+  const [fbUser, setFbUser] = useState<User | null>(() => auth.currentUser);
+  const [apiAvailable, setApiAvailable] = useState<boolean>(false);
+  const [apiNeedsSetup, setApiNeedsSetup] = useState<boolean>(false);
+  const [cloudNeedsSetup, setCloudNeedsSetup] = useState<boolean>(false);
   const [statusLoading, setStatusLoading] = useState(false);
+
+  // PIN auth state
   const [pinInput, setPinInput] = useState('');
   const [confirmPinInput, setConfirmPinInput] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudFailures, setCloudFailures] = useState(0);
+  const [cloudLockedUntil, setCloudLockedUntil] = useState(0);
 
   // Dashboard state
   const [codes, setCodes] = useState<SaasCodeRecord[]>([]);
@@ -77,16 +99,36 @@ export function AdminSaasModal({
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const fetchStatus = useCallback(async () => {
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFbUser(u);
+    });
+    return unsub;
+  }, []);
+
+  const isCloudAdmin = Boolean(
+    fbUser &&
+      fbUser.emailVerified &&
+      fbUser.email?.toLowerCase() === 'akericsankara2@gmail.com'
+  );
+
+  const isWrongGoogleAccount = Boolean(fbUser && !isCloudAdmin);
+  const isCloudModeActive = adminToken === CLOUD_ADMIN_TOKEN;
+
+  const refreshAuthGateStatus = useCallback(async () => {
     setStatusLoading(true);
     setAuthError(null);
     try {
-      const res = await fetch('/api/saas/admin/status');
-      if (!res.ok) throw new Error('status error');
-      const data = (await res.json()) as SaasAdminStatus;
-      setAdminStatus(data);
+      const api = await probeApiBackend();
+      setApiAvailable(api.available);
+      setApiNeedsSetup(api.needsSetup);
+
+      if (isFirebaseAdminSignedIn()) {
+        const cloudStatus = await getCloudAdminPinStatus();
+        setCloudNeedsSetup(cloudStatus.needsSetup);
+      }
     } catch {
-      setAuthError('Serveur SaaS indisponible. Vérifiez que le serveur est actif.');
+      setAuthError('Impossible de vérifier la configuration administrateur.');
     } finally {
       setStatusLoading(false);
     }
@@ -97,6 +139,13 @@ export function AdminSaasModal({
       setLoadingCodes(true);
       setDashError(null);
       try {
+        if (token === CLOUD_ADMIN_TOKEN) {
+          const res = await listCloudCodes();
+          setCodes(res.codes);
+          setStats(res.stats);
+          return;
+        }
+
         const res = await fetch('/api/saas/admin/codes', {
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -117,7 +166,7 @@ export function AdminSaasModal({
         setCodes(data.codes || []);
         setStats(data.stats || EMPTY_STATS);
       } catch {
-        setDashError('Impossible de joindre le serveur.');
+        setDashError('Impossible de charger la liste des codes.');
       } finally {
         setLoadingCodes(false);
       }
@@ -128,11 +177,11 @@ export function AdminSaasModal({
   useEffect(() => {
     if (!isOpen) return;
     if (!adminToken) {
-      void fetchStatus();
+      void refreshAuthGateStatus();
     } else {
       void fetchCodes(adminToken);
     }
-  }, [isOpen, adminToken, fetchStatus, fetchCodes]);
+  }, [isOpen, adminToken, fbUser, refreshAuthGateStatus, fetchCodes]);
 
   const handleCopy = async (text: string, key: string) => {
     try {
@@ -146,6 +195,39 @@ export function AdminSaasModal({
     }
   };
 
+  const handleGoogleAdminSignIn = async () => {
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      if (fbUser && !isCloudAdmin) {
+        await signOutUser();
+      }
+      await signInWithGoogle();
+      await refreshAuthGateStatus();
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Domaine non autorisé (${window.location.hostname}). Ajoutez ce domaine dans Firebase Console → Authentication → Paramètres → Domaines autorisés.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'La fenêtre de connexion Google a été bloquée par le navigateur. Autorisez les pop-ups pour ce site.'
+        );
+      } else {
+        setAuthError('Connexion Google annulée ou bloquée par le navigateur.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const activeNeedsSetup = isCloudAdmin ? cloudNeedsSetup : apiNeedsSetup;
+  const mustSignInGoogleFirst = !isCloudAdmin && !apiAvailable;
+
   const handleClaimOrLogin = async (e: FormEvent) => {
     e.preventDefault();
     const cleanedPin = pinInput.trim();
@@ -154,7 +236,7 @@ export function AdminSaasModal({
       return;
     }
 
-    if (adminStatus?.needsSetup) {
+    if (activeNeedsSetup) {
       if (cleanedPin.length < 4) {
         setAuthError('Le code PIN doit contenir au moins 4 caractères.');
         return;
@@ -169,7 +251,43 @@ export function AdminSaasModal({
     setAuthError(null);
 
     try {
-      const endpoint = adminStatus?.needsSetup
+      if (isCloudAdmin) {
+        if (cloudLockedUntil > Date.now()) {
+          const secs = Math.ceil((cloudLockedUntil - Date.now()) / 1000);
+          setAuthError(`Trop de tentatives. Réessayez dans ${secs} secondes.`);
+          return;
+        }
+
+        if (cloudNeedsSetup) {
+          await claimCloudAdminPin(cleanedPin);
+          setCloudNeedsSetup(false);
+          setPinInput('');
+          setConfirmPinInput('');
+          setCloudFailures(0);
+          onSetAdminToken(CLOUD_ADMIN_TOKEN);
+          return;
+        }
+
+        const ok = await verifyCloudAdminPin(cleanedPin);
+        if (!ok) {
+          const nextFailures = cloudFailures + 1;
+          setCloudFailures(nextFailures);
+          if (nextFailures >= 8) {
+            setCloudLockedUntil(Date.now() + 5 * 60 * 1000);
+          }
+          setAuthError('Code PIN incorrect.');
+          return;
+        }
+
+        setPinInput('');
+        setConfirmPinInput('');
+        setCloudFailures(0);
+        onSetAdminToken(CLOUD_ADMIN_TOKEN);
+        return;
+      }
+
+      // Express API backend fallback (when not signed in with Google Admin)
+      const endpoint = apiNeedsSetup
         ? '/api/saas/admin/claim'
         : '/api/saas/admin/login';
 
@@ -178,6 +296,14 @@ export function AdminSaasModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: cleanedPin }),
       });
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setAuthError(
+          'Connectez votre compte Google administrateur ci-dessous pour accéder au tableau de bord déployé.'
+        );
+        return;
+      }
 
       const data = (await res.json()) as { token?: string; error?: string };
       if (!res.ok || !data.token) {
@@ -188,8 +314,12 @@ export function AdminSaasModal({
       setPinInput('');
       setConfirmPinInput('');
       onSetAdminToken(data.token);
-    } catch {
-      setAuthError('Erreur réseau lors de la vérification du code PIN.');
+    } catch (err) {
+      setAuthError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Erreur lors de la vérification du code PIN.'
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -202,6 +332,14 @@ export function AdminSaasModal({
     setDashError(null);
 
     try {
+      if (isCloudModeActive) {
+        const created = await generateCloudCodes(planMonths, count, label);
+        setNewlyCreated(created);
+        setLabel('');
+        await fetchCodes(adminToken);
+        return;
+      }
+
       const res = await fetch('/api/saas/admin/codes', {
         method: 'POST',
         headers: {
@@ -230,7 +368,7 @@ export function AdminSaasModal({
       setLabel('');
       await fetchCodes(adminToken);
     } catch {
-      setDashError('Erreur réseau lors de la génération.');
+      setDashError('Erreur lors de la génération des codes.');
     } finally {
       setGenerating(false);
     }
@@ -239,6 +377,12 @@ export function AdminSaasModal({
   const handleRevoke = async (code: string) => {
     if (!adminToken) return;
     try {
+      if (isCloudModeActive) {
+        await revokeCloudCode(code);
+        await fetchCodes(adminToken);
+        return;
+      }
+
       const res = await fetch(
         `/api/saas/admin/codes/${encodeURIComponent(code)}/revoke`,
         {
@@ -259,6 +403,13 @@ export function AdminSaasModal({
   const handleDelete = async (code: string) => {
     if (!adminToken) return;
     try {
+      if (isCloudModeActive) {
+        await deleteCloudCode(code);
+        setNewlyCreated((prev) => prev.filter((c) => c.code !== code));
+        await fetchCodes(adminToken);
+        return;
+      }
+
       const res = await fetch(`/api/saas/admin/codes/${encodeURIComponent(code)}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -299,7 +450,7 @@ export function AdminSaasModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6 backdrop-blur-xs"
     >
       {!adminToken ? (
-        /* PIN Gate / First-run Setup Card */
+        /* PIN Gate / Google Admin Auth / First-run Setup Card */
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -311,14 +462,20 @@ export function AdminSaasModal({
                   id="saas-admin-title"
                   className="font-display text-xl font-semibold text-slate-950"
                 >
-                  {adminStatus?.needsSetup
-                    ? 'Configuration PIN Administrateur'
-                    : 'Tableau de bord SaaS'}
+                  {mustSignInGoogleFirst
+                    ? 'Accès Administrateur Cloud'
+                    : activeNeedsSetup
+                      ? 'Configuration PIN Administrateur'
+                      : 'Tableau de bord SaaS'}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  {adminStatus?.needsSetup
-                    ? 'Première ouverture : enregistrez votre code PIN secret'
-                    : 'Accès protégé par code PIN'}
+                  {isCloudAdmin
+                    ? 'Mode Cloud persistant activé'
+                    : mustSignInGoogleFirst
+                      ? 'Connexion Google requise sur cet hébergement'
+                      : activeNeedsSetup
+                        ? 'Première ouverture : définissez votre code PIN secret'
+                        : 'Accès protégé par code PIN'}
                 </p>
               </div>
             </div>
@@ -333,7 +490,59 @@ export function AdminSaasModal({
           </div>
 
           {statusLoading ? (
-            <p className="text-sm text-slate-500">Vérification du serveur…</p>
+            <p className="text-sm text-slate-500">Vérification en cours…</p>
+          ) : mustSignInGoogleFirst ? (
+            <div className="space-y-4">
+              <p className="text-sm leading-relaxed text-slate-600">
+                Pour accéder à votre tableau de bord SaaS et sauvegarder vos codes
+                d'abonnement de façon permanente après déploiement, connectez votre compte
+                Google administrateur puis saisissez votre code PIN.
+              </p>
+
+              {isWrongGoogleAccount && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                >
+                  Connecté actuellement avec <strong>{fbUser?.email}</strong>, qui n'est
+                  pas le compte administrateur autorisé.
+                </div>
+              )}
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800"
+                >
+                  {authError}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => void handleGoogleAdminSignIn()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-700 px-5 py-3 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>
+                    {authLoading
+                      ? 'Connexion en cours…'
+                      : isWrongGoogleAccount
+                        ? 'Changer de compte Google'
+                        : 'Se connecter avec Google (Admin)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
           ) : (
             <form onSubmit={(e) => void handleClaimOrLogin(e)} className="space-y-4">
               <div>
@@ -341,7 +550,7 @@ export function AdminSaasModal({
                   htmlFor="saas-admin-pin"
                   className="block text-sm font-semibold text-slate-800"
                 >
-                  {adminStatus?.needsSetup
+                  {activeNeedsSetup
                     ? 'Définir le code PIN administrateur'
                     : 'Code PIN administrateur'}
                 </label>
@@ -361,7 +570,7 @@ export function AdminSaasModal({
                 />
               </div>
 
-              {adminStatus?.needsSetup && (
+              {activeNeedsSetup && (
                 <div>
                   <label
                     htmlFor="saas-admin-pin-confirm"
@@ -411,12 +620,26 @@ export function AdminSaasModal({
                   <span>
                     {authLoading
                       ? 'Vérification…'
-                      : adminStatus?.needsSetup
+                      : activeNeedsSetup
                         ? 'Enregistrer et ouvrir'
                         : 'Déverrouiller'}
                   </span>
                 </button>
               </div>
+
+              {!isCloudAdmin && (
+                <div className="border-t border-slate-200 pt-3">
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => void handleGoogleAdminSignIn()}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <Cloud className="h-3.5 w-3.5 text-sky-700" />
+                    <span>Synchroniser / Déverrouiller via Google Admin (Cloud)</span>
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>
@@ -437,7 +660,9 @@ export function AdminSaasModal({
                   Console SaaS · Licences & Codes d'accès
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Génération et suivi des abonnements 6 mois et 12 mois
+                  {isCloudModeActive
+                    ? 'Synchronisation Cloud Firestore active · Codes valables sur tous les déploiements'
+                    : 'Mode serveur local · Génération et suivi des abonnements 6 mois et 12 mois'}
                 </p>
               </div>
             </div>

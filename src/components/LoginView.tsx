@@ -7,6 +7,7 @@ import {
   MessageCircle,
   ShieldCheck,
 } from 'lucide-react';
+import { redeemCloudCode } from '../services/saasService';
 import type { SubscriptionLicense } from '../types/saas';
 import { useTripleClick } from '../utils/saasAuth';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -41,29 +42,48 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
     setError(null);
 
     try {
-      const res = await fetch('/api/saas/redeem', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: cleaned,
-          candidateName: candidateName.trim(),
-        }),
-      });
-      const data = (await res.json()) as {
-        token?: string;
-        license?: SubscriptionLicense;
-        error?: string;
-      };
+      let apiHandled = false;
+      try {
+        const res = await fetch('/api/saas/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: cleaned,
+            candidateName: candidateName.trim(),
+          }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = (await res.json()) as {
+            token?: string;
+            license?: SubscriptionLicense;
+            error?: string;
+          };
 
-      if (!res.ok || !data.token || !data.license) {
-        setError(data.error || "Impossible de valider ce code d'accès.");
-        return;
+          if (res.ok && data.token && data.license) {
+            onSuccess(data.token, data.license);
+            return;
+          }
+          // If revoked/expired/bad format, return server error immediately; if 404, try Firestore
+          if (res.status !== 404) {
+            apiHandled = true;
+            setError(data.error || "Impossible de valider ce code d'accès.");
+            return;
+          }
+        }
+      } catch {
+        // Express backend unreachable (e.g. static deployment): fall back to Firestore
       }
 
-      onSuccess(data.token, data.license);
-    } catch {
+      if (!apiHandled) {
+        const cloudResult = await redeemCloudCode(cleaned, candidateName);
+        onSuccess(cloudResult.token, cloudResult.license);
+      }
+    } catch (err) {
       setError(
-        'Connexion au serveur impossible pour activer ce code. Vérifiez votre réseau.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Connexion au serveur impossible pour activer ce code. Vérifiez votre réseau.'
       );
     } finally {
       setLoading(false);

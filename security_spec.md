@@ -20,3 +20,6 @@
 10. **Non-Creator Closing Challenge**: User B updates `/challenges/c1` to `{ status: 'closed' }` -> DENIED.
 11. **Unbounded Bookmark Flood**: User A writes 500 items in `bookmarks` array -> DENIED by `bookmarks.size() <= 200`.
 12. **Blanket Challenge Scraping of Closed/Private**: Unauthenticated user lists `/challenges` -> DENIED.
+13. **Admin PIN Hash Theft**: Non-admin or unverified user calls `get(/saas_admin/pin_config)` -> DENIED (`isAdmin()` requires `email == 'akericsankara2@gmail.com' && email_verified == true`).
+14. **SaaS Code Enumeration**: Non-admin user calls `list(/saas_codes)` -> DENIED (`allow list: if isAdmin()`).
+15. **Self-Issued or Un-revoked Subscription**: Non-admin user tries `create(/saas_codes/CP12-FAKE-CODE)` or updates `status: 'revoked'` back to `'active'` or alters `planMonths` -> DENIED.

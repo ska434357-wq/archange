@@ -16,12 +16,24 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser()
+        && (
+          request.auth.token.email == 'akericsankara2@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
     function isVerifiedOwner(userId) {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCodeId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 24 && id.matches('^[A-Z0-9\\-]+$');
     }
 
     function incoming() {
@@ -177,6 +189,52 @@ service cloud.firestore {
         && data.submittedAt is timestamp;
     }
 
+    function isValidSaasAdminConfig(data) {
+      return data.keys().hasAll(['pinSalt', 'pinHash', 'updatedAt'])
+        && data.keys().hasOnly(['pinSalt', 'pinHash', 'updatedAt'])
+        && data.pinSalt is string
+        && data.pinSalt.size() >= 16
+        && data.pinSalt.size() <= 128
+        && data.pinHash is string
+        && data.pinHash.size() >= 32
+        && data.pinHash.size() <= 256
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaasCode(data) {
+      return data.keys().hasAll([
+          'code', 'planMonths', 'label', 'candidateName', 'status',
+          'createdAtIso', 'activatedAtIso', 'expiresAtIso', 'revokedAtIso',
+          'lastAccessAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'planMonths', 'label', 'candidateName', 'status',
+          'createdAtIso', 'activatedAtIso', 'expiresAtIso', 'revokedAtIso',
+          'lastAccessAtIso', 'updatedAt'
+        ])
+        && isValidCodeId(data.code)
+        && data.planMonths is int
+        && data.planMonths in [6, 12]
+        && data.label is string
+        && data.label.size() <= 60
+        && data.candidateName is string
+        && data.candidateName.size() <= 80
+        && data.status is string
+        && data.status in ['available', 'active', 'revoked']
+        && data.createdAtIso is string
+        && data.createdAtIso.size() >= 10
+        && data.createdAtIso.size() <= 40
+        && data.activatedAtIso is string
+        && data.activatedAtIso.size() <= 40
+        && data.expiresAtIso is string
+        && data.expiresAtIso.size() <= 40
+        && data.revokedAtIso is string
+        && data.revokedAtIso.size() <= 40
+        && data.lastAccessAtIso is string
+        && data.lastAccessAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -279,6 +337,66 @@ service cloud.firestore {
           && isValidId(entryId)
           && entryId == request.auth.uid;
       }
+    }
+
+    match /saas_admin/{docId} {
+      allow get: if isAdmin() && isValidId(docId);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && isValidSaasAdminConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && isValidSaasAdminConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['pinSalt', 'pinHash', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /saas_codes/{codeId} {
+      allow get: if isValidCodeId(codeId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidCodeId(codeId)
+        && isValidSaasCode(incoming())
+        && incoming().code == codeId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidCodeId(codeId)
+        && isValidSaasCode(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().code == existing().code
+        && incoming().planMonths == existing().planMonths
+        && incoming().createdAtIso == existing().createdAtIso
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'candidateName', 'status', 'activatedAtIso', 'expiresAtIso', 'revokedAtIso', 'lastAccessAtIso', 'updatedAt'
+          ]))
+          || (
+            existing().status == 'available'
+            && incoming().status == 'active'
+            && incoming().activatedAtIso.size() >= 10
+            && incoming().expiresAtIso.size() >= 10
+            && incoming().label == existing().label
+            && incoming().revokedAtIso == existing().revokedAtIso
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'activatedAtIso', 'expiresAtIso', 'candidateName', 'lastAccessAtIso', 'updatedAt'
+            ])
+          )
+          || (
+            existing().status == 'active'
+            && incoming().status == 'active'
+            && incoming().activatedAtIso == existing().activatedAtIso
+            && incoming().expiresAtIso == existing().expiresAtIso
+            && incoming().label == existing().label
+            && incoming().revokedAtIso == existing().revokedAtIso
+            && (incoming().candidateName == existing().candidateName || existing().candidateName == '')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'candidateName', 'lastAccessAtIso', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidCodeId(codeId);
     }
   }
 }

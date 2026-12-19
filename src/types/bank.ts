@@ -53,7 +53,14 @@ export interface SubjectMeta {
 
 export interface ExamAttempt {
   id: string;
-  mode: 'concours_blanc' | 'thematique' | 'rattrapage' | 'sprint' | 'defi';
+  mode:
+    | 'concours_blanc'
+    | 'thematique'
+    | 'rattrapage'
+    | 'sprint'
+    | 'defi'
+    | 'cadre_a_training'
+    | 'cadre_a_exam';
   examNumber: number | null;
   title: string;
   dateIso: string;
@@ -92,6 +99,7 @@ export type AppView =
   | 'subjects'
   | 'study'
   | 'exams'
+  | 'cadre-a'
   | 'challenges'
   | 'explorer'
   | 'review'

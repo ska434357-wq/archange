@@ -306,6 +306,372 @@
         "lastAccessAtIso",
         "updatedAt"
       ]
+    },
+    "ExamModule": {
+      "title": "ExamModule",
+      "description": "Metadata manifest and cache version for a scalable Concours+ question bank module (e.g. Concours Professionnels Cadre A).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "specialty": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "ministry": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "targetQuestionCount": {
+          "type": "integer"
+        },
+        "batchSize": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "publishedQuestions": {
+          "type": "integer"
+        },
+        "totalBatches": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "subjectCounts": {
+          "type": "object"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "title",
+        "specialty",
+        "ministry",
+        "targetQuestionCount",
+        "batchSize",
+        "totalQuestions",
+        "publishedQuestions",
+        "totalBatches",
+        "version",
+        "subjectCounts",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "ModuleBatch": {
+      "title": "ModuleBatch",
+      "description": "Metadata record for an imported lot of up to 100 QCM questions inside a module.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchNumber": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "questionCount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "subjects": {
+          "type": "object"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "importedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "moduleId",
+        "batchNumber",
+        "label",
+        "questionCount",
+        "status",
+        "subjects",
+        "source",
+        "importedBy",
+        "createdAtIso",
+        "createdAt"
+      ]
+    },
+    "CadreAQuestion": {
+      "title": "CadreAQuestion",
+      "description": "Single-choice QCM with strictly 4 propositions (a, b, c, d), single correct answer, detailed correction, pedagogical explanation, and provenance metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderIndex": {
+          "type": "integer"
+        },
+        "subject": {
+          "type": "string",
+          "enum": [
+            "finances-publiques",
+            "comptabilite-publique",
+            "droit-budgetaire-fiscal",
+            "economie-generale",
+            "droit-administratif",
+            "gestion-financiere",
+            "marches-publics",
+            "institutions-bf-uemoa",
+            "actualite-eco-financiere"
+          ]
+        },
+        "chapter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "question": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "options": {
+          "type": "object",
+          "description": "Strictly 4 non-empty string keys: a, b, c, d."
+        },
+        "correctAnswer": {
+          "type": "string",
+          "enum": ["a", "b", "c", "d"]
+        },
+        "correction": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Bounded keyword list (max 10 items)."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["facile", "moyen", "difficile"]
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sourceYear": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "provenance": {
+          "type": "string",
+          "enum": ["annale_authentique", "inspiree_annale", "pedagogique_ia"]
+        },
+        "validated": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "moduleId",
+        "batchId",
+        "orderIndex",
+        "subject",
+        "chapter",
+        "question",
+        "options",
+        "correctAnswer",
+        "correction",
+        "explanation",
+        "keywords",
+        "difficulty",
+        "reference",
+        "sourceUrl",
+        "sourceYear",
+        "provenance",
+        "validated",
+        "status",
+        "createdAtIso",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "CadreAUserProgress": {
+      "title": "CadreAUserProgress",
+      "description": "Private candidate favorites and per-question mastery map for the Cadre A module.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Bounded list of favorite Cadre A question IDs (max 300)."
+        },
+        "stats": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "bookmarks", "stats", "updatedAt"]
+    },
+    "CadreAUserAttempt": {
+      "title": "CadreAUserAttempt",
+      "description": "Completed Cadre A training or 2-hour mock exam attempt stored privately under the candidate.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["cadre_a_training", "cadre_a_exam"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "scoreOutOf20": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "questionIds": {
+          "type": "array"
+        },
+        "answers": {
+          "type": "object"
+        },
+        "dateIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "mode",
+        "title",
+        "totalQuestions",
+        "correctCount",
+        "scoreOutOf20",
+        "durationSeconds",
+        "questionIds",
+        "answers",
+        "dateIso",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -336,6 +702,26 @@
     "/saas_codes/{codeId}": {
       "schema": { "$ref": "#/entities/SaasAccessCode" },
       "description": "SaaS subscription access codes (6m / 12m), listable/manageable only by admin and redeemable by exact code."
+    },
+    "/modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/ExamModule" },
+      "description": "Question bank module manifest and cache version (e.g. cadre-a-asf-it). Writable only by admin."
+    },
+    "/modules/{moduleId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ModuleBatch" },
+      "description": "Lot metadata for batch imports of up to 100 QCM. Manageable only by admin."
+    },
+    "/modules/{moduleId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/CadreAQuestion" },
+      "description": "Individual QCM questions (4 choices, 1 answer, explanation). Published items readable by learners; full CRUD by admin only."
+    },
+    "/users/{userId}/cadre_a_progress/{docId}": {
+      "schema": { "$ref": "#/entities/CadreAUserProgress" },
+      "description": "Private candidate bookmarks and mastery stats for the Cadre A module."
+    },
+    "/users/{userId}/cadre_a_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/CadreAUserAttempt" },
+      "description": "Private candidate history of Cadre A training and 2-hour mock exam attempts."
     }
   }
 }

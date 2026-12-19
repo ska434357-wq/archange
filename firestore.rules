@@ -235,6 +235,237 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidExamModule(data, moduleId) {
+      return data.keys().hasAll([
+          'id', 'code', 'title', 'specialty', 'ministry',
+          'targetQuestionCount', 'batchSize', 'totalQuestions', 'publishedQuestions',
+          'totalBatches', 'version', 'subjectCounts', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'title', 'specialty', 'ministry',
+          'targetQuestionCount', 'batchSize', 'totalQuestions', 'publishedQuestions',
+          'totalBatches', 'version', 'subjectCounts', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == moduleId
+        && isValidId(data.id)
+        && data.code is string
+        && data.code.size() >= 2
+        && data.code.size() <= 40
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 140
+        && data.specialty is string
+        && data.specialty.size() >= 3
+        && data.specialty.size() <= 200
+        && data.ministry is string
+        && data.ministry.size() >= 3
+        && data.ministry.size() <= 180
+        && data.targetQuestionCount is int
+        && data.targetQuestionCount >= 1
+        && data.targetQuestionCount <= 10000
+        && data.batchSize is int
+        && data.batchSize >= 1
+        && data.batchSize <= 100
+        && data.totalQuestions is int
+        && data.totalQuestions >= 0
+        && data.totalQuestions <= 10000
+        && data.publishedQuestions is int
+        && data.publishedQuestions >= 0
+        && data.publishedQuestions <= data.totalQuestions
+        && data.totalBatches is int
+        && data.totalBatches >= 0
+        && data.totalBatches <= 200
+        && data.version is int
+        && data.version >= 1
+        && data.version <= 1000000
+        && data.subjectCounts is map
+        && data.subjectCounts.size() <= 30
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModuleBatch(data, moduleId, batchId) {
+      return data.keys().hasAll([
+          'id', 'moduleId', 'batchNumber', 'label', 'questionCount',
+          'status', 'subjects', 'source', 'importedBy', 'createdAtIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'moduleId', 'batchNumber', 'label', 'questionCount',
+          'status', 'subjects', 'source', 'importedBy', 'createdAtIso', 'createdAt'
+        ])
+        && data.id is string
+        && data.id == batchId
+        && isValidId(data.id)
+        && data.moduleId is string
+        && data.moduleId == moduleId
+        && isValidId(data.moduleId)
+        && data.batchNumber is int
+        && data.batchNumber >= 1
+        && data.batchNumber <= 200
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 120
+        && data.questionCount is int
+        && data.questionCount >= 1
+        && data.questionCount <= 100
+        && data.status is string
+        && data.status in ['published', 'draft']
+        && data.subjects is map
+        && data.subjects.size() <= 30
+        && data.source is string
+        && data.source.size() <= 140
+        && data.importedBy is string
+        && data.importedBy.size() >= 1
+        && data.importedBy.size() <= 128
+        && data.createdAtIso is string
+        && data.createdAtIso.size() >= 10
+        && data.createdAtIso.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCadreAOptions(opts) {
+      return opts is map
+        && opts.keys().hasAll(['a', 'b', 'c', 'd'])
+        && opts.keys().hasOnly(['a', 'b', 'c', 'd'])
+        && opts.a is string && opts.a.size() >= 1 && opts.a.size() <= 400
+        && opts.b is string && opts.b.size() >= 1 && opts.b.size() <= 400
+        && opts.c is string && opts.c.size() >= 1 && opts.c.size() <= 400
+        && opts.d is string && opts.d.size() >= 1 && opts.d.size() <= 400;
+    }
+
+    function isValidCadreAQuestion(data, moduleId, questionId) {
+      return data.keys().hasAll([
+          'id', 'moduleId', 'batchId', 'orderIndex', 'subject', 'chapter',
+          'question', 'options', 'correctAnswer', 'correction', 'explanation', 'keywords',
+          'difficulty', 'reference', 'sourceUrl', 'sourceYear', 'provenance', 'validated',
+          'status', 'createdAtIso', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'moduleId', 'batchId', 'orderIndex', 'subject', 'chapter',
+          'question', 'options', 'correctAnswer', 'correction', 'explanation', 'keywords',
+          'difficulty', 'reference', 'sourceUrl', 'sourceYear', 'provenance', 'validated',
+          'status', 'createdAtIso', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == questionId
+        && isValidId(data.id)
+        && data.moduleId is string
+        && data.moduleId == moduleId
+        && isValidId(data.moduleId)
+        && data.batchId is string
+        && isValidId(data.batchId)
+        && data.orderIndex is int
+        && data.orderIndex >= 1
+        && data.orderIndex <= 10000
+        && data.subject is string
+        && data.subject in [
+          'finances-publiques',
+          'comptabilite-publique',
+          'droit-budgetaire-fiscal',
+          'economie-generale',
+          'droit-administratif',
+          'gestion-financiere',
+          'marches-publics',
+          'institutions-bf-uemoa',
+          'actualite-eco-financiere'
+        ]
+        && data.chapter is string
+        && data.chapter.size() >= 1
+        && data.chapter.size() <= 140
+        && data.question is string
+        && data.question.size() >= 5
+        && data.question.size() <= 1200
+        && isValidCadreAOptions(data.options)
+        && data.correctAnswer is string
+        && data.correctAnswer in ['a', 'b', 'c', 'd']
+        && data.correction is string
+        && data.correction.size() >= 3
+        && data.correction.size() <= 2000
+        && data.explanation is string
+        && data.explanation.size() >= 3
+        && data.explanation.size() <= 2000
+        && data.keywords is list
+        && data.keywords.size() <= 10
+        && (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() <= 60))
+        && data.difficulty is string
+        && data.difficulty in ['facile', 'moyen', 'difficile']
+        && data.reference is string
+        && data.reference.size() <= 240
+        && data.sourceUrl is string
+        && data.sourceUrl.size() <= 300
+        && data.sourceYear is string
+        && data.sourceYear.size() <= 10
+        && data.provenance is string
+        && data.provenance in ['annale_authentique', 'inspiree_annale', 'pedagogique_ia']
+        && data.validated is bool
+        && data.status is string
+        && data.status in ['published', 'draft']
+        && data.createdAtIso is string
+        && data.createdAtIso.size() >= 10
+        && data.createdAtIso.size() <= 40
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCadreAUserProgress(data) {
+      return data.keys().hasAll(['uid', 'bookmarks', 'stats', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'bookmarks', 'stats', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.bookmarks is list
+        && data.bookmarks.size() <= 300
+        && (data.bookmarks.size() == 0 || (data.bookmarks[0] is string && data.bookmarks[0].size() <= 128))
+        && data.stats is map
+        && data.stats.size() <= 2000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCadreAUserAttempt(data) {
+      return data.keys().hasAll([
+          'uid', 'mode', 'title', 'totalQuestions', 'correctCount',
+          'scoreOutOf20', 'durationSeconds', 'questionIds', 'answers', 'dateIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'mode', 'title', 'totalQuestions', 'correctCount',
+          'scoreOutOf20', 'durationSeconds', 'questionIds', 'answers', 'dateIso', 'createdAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.mode in ['cadre_a_training', 'cadre_a_exam']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.totalQuestions is int
+        && data.totalQuestions >= 1
+        && data.totalQuestions <= 200
+        && data.correctCount is int
+        && data.correctCount >= 0
+        && data.correctCount <= data.totalQuestions
+        && data.scoreOutOf20 is number
+        && data.scoreOutOf20 >= 0
+        && data.scoreOutOf20 <= 20
+        && data.durationSeconds is int
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 14400
+        && data.questionIds is list
+        && data.questionIds.size() >= 1
+        && data.questionIds.size() <= 200
+        && (data.questionIds[0] is string && data.questionIds[0].size() <= 128)
+        && data.answers is map
+        && data.answers.size() <= 200
+        && data.dateIso is string
+        && data.dateIso.size() >= 10
+        && data.dateIso.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -277,6 +508,36 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(attemptId)
           && isValidCloudAttempt(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
+      }
+
+      match /cadre_a_progress/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isVerifiedOwner(userId) && isValidId(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidCadreAUserProgress(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidCadreAUserProgress(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['bookmarks', 'stats', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(docId);
+      }
+
+      match /cadre_a_attempts/{attemptId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
+        allow list: if isVerifiedOwner(userId) && isValidId(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(attemptId)
+          && isValidCadreAUserAttempt(incoming())
           && incoming().createdAt == request.time;
         allow update: if false;
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
@@ -397,6 +658,80 @@ service cloud.firestore {
           )
         );
       allow delete: if isAdmin() && isValidCodeId(codeId);
+    }
+
+    match /modules/{moduleId} {
+      allow get: if isValidId(moduleId);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(moduleId)
+        && isValidExamModule(incoming(), moduleId)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(moduleId)
+        && isValidExamModule(incoming(), moduleId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'title', 'specialty', 'ministry', 'targetQuestionCount', 'batchSize',
+          'totalQuestions', 'publishedQuestions', 'totalBatches', 'version',
+          'subjectCounts', 'updatedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(moduleId);
+
+      match /batches/{batchId} {
+        allow get: if isValidId(moduleId)
+          && isValidId(batchId)
+          && (existing().status == 'published' || isAdmin());
+        allow list: if isValidId(moduleId)
+          && (resource.data.status == 'published' || isAdmin());
+        allow create: if isAdmin()
+          && isValidId(moduleId)
+          && isValidId(batchId)
+          && isValidModuleBatch(incoming(), moduleId, batchId)
+          && incoming().createdAt == request.time;
+        allow update: if isAdmin()
+          && isValidId(moduleId)
+          && isValidId(batchId)
+          && isValidModuleBatch(incoming(), moduleId, batchId)
+          && incoming().id == existing().id
+          && incoming().moduleId == existing().moduleId
+          && incoming().batchNumber == existing().batchNumber
+          && incoming().createdAtIso == existing().createdAtIso
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'questionCount', 'status', 'subjects', 'source'
+          ]);
+        allow delete: if isAdmin() && isValidId(moduleId) && isValidId(batchId);
+      }
+
+      match /questions/{questionId} {
+        allow get: if isValidId(moduleId)
+          && isValidId(questionId)
+          && (existing().status == 'published' || isAdmin());
+        allow list: if isValidId(moduleId)
+          && (resource.data.status == 'published' || isAdmin());
+        allow create: if isAdmin()
+          && isValidId(moduleId)
+          && isValidId(questionId)
+          && isValidCadreAQuestion(incoming(), moduleId, questionId)
+          && incoming().updatedAt == request.time;
+        allow update: if isAdmin()
+          && isValidId(moduleId)
+          && isValidId(questionId)
+          && isValidCadreAQuestion(incoming(), moduleId, questionId)
+          && incoming().id == existing().id
+          && incoming().moduleId == existing().moduleId
+          && incoming().createdAtIso == existing().createdAtIso
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'batchId', 'orderIndex', 'subject', 'chapter', 'question', 'options',
+            'correctAnswer', 'correction', 'explanation', 'keywords', 'difficulty',
+            'reference', 'sourceUrl', 'sourceYear', 'provenance', 'validated',
+            'status', 'updatedAtIso', 'updatedAt'
+          ]);
+        allow delete: if isAdmin() && isValidId(moduleId) && isValidId(questionId);
+      }
     }
   }
 }

@@ -23,6 +23,7 @@ export function TopBar({
   const navItems: { id: AppView; label: string }[] = [
     { id: 'dashboard', label: 'Tableau de bord' },
     { id: 'subjects', label: 'Matières' },
+    { id: 'cadre-a', label: 'Cadre A' },
     { id: 'study', label: 'Fiches & Flash' },
     { id: 'exams', label: 'Concours Blancs' },
     { id: 'challenges', label: 'Défis · Cloud' },
@@ -50,10 +51,10 @@ export function TopBar({
           Concours+
         </button>
 
-        {/* Zone 2: 5 concise single-line text nav links */}
+        {/* Zone 2: concise single-line text nav links */}
         <nav
           aria-label="Navigation principale"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+          className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600"
         >
           {navItems.map((item) => {
             const isActive = activeView === item.id;

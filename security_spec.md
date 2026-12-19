@@ -23,3 +23,16 @@
 13. **Admin PIN Hash Theft**: Non-admin or unverified user calls `get(/saas_admin/pin_config)` -> DENIED (`isAdmin()` requires `email == 'akericsankara2@gmail.com' && email_verified == true`).
 14. **SaaS Code Enumeration**: Non-admin user calls `list(/saas_codes)` -> DENIED (`allow list: if isAdmin()`).
 15. **Self-Issued or Un-revoked Subscription**: Non-admin user tries `create(/saas_codes/CP12-FAKE-CODE)` or updates `status: 'revoked'` back to `'active'` or alters `planMonths` -> DENIED.
+
+## 3. Module Cadre A (ASF & Inspecteur du Trésor) Invariants & Attacks
+1. **Admin-Only Content Management**: Only verified admins (`isAdmin()`) may create, update, or delete `/modules/{moduleId}`, `/modules/{moduleId}/batches/{batchId}`, and `/modules/{moduleId}/questions/{questionId}`.
+2. **Draft Isolation**: Unauthenticated or non-admin users may only `get` or `list` questions/batches where `status == 'published'`; drafts are strictly hidden (`PERMISSION_DENIED`).
+3. **Strict 4-Choice / 1-Answer Integrity**: Every `CadreAQuestion` must have `options` with exact keys `['a', 'b', 'c', 'd']`, each non-empty string (`<= 400`), `correctAnswer in ['a', 'b', 'c', 'd']`, `keywords.size() <= 10`, and `explanation.size() >= 3`.
+4. **Batch Cap**: Each `ModuleBatch` enforces `1 <= questionCount <= 100`.
+5. **Private Progress & Attempt Isolation**: `/users/{userId}/cadre_a_progress/{docId}` and `/users/{userId}/cadre_a_attempts/{attemptId}` are readable/writable solely by `isVerifiedOwner(userId)` with `updatedAt == request.time` / `createdAt == request.time`.
+6. **Attack 16 — Non-Admin Question Injection**: Candidate calls `set(/modules/cadre-a-asf-it/questions/q1, ...)` -> DENIED by `isAdmin()`.
+7. **Attack 17 — Draft Question Scraping**: Non-admin calls `list(/modules/cadre-a-asf-it/questions)` without `where('status', '==', 'published')` -> DENIED by `resource.data.status == 'published'`.
+8. **Attack 18 — Invalid Option Count**: Admin tries creating a question with 3 or 5 options or `correctAnswer: 'e'` -> DENIED by `isValidCadreAQuestion`.
+9. **Attack 19 — Oversized Batch Metadata**: Admin tries creating a batch with `questionCount: 500` -> DENIED by `questionCount <= 100`.
+10. **Attack 20 — Cross-User Cadre A Attempt Hijack**: User B writes to `/users/userA/cadre_a_attempts/a1` -> DENIED by `isVerifiedOwner(userId)`.
+

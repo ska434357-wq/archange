@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminSaasModal } from './components/AdminSaasModal';
+import { CadreAView } from './components/CadreAView';
 import { ChallengesView } from './components/ChallengesView';
 import { ConcoursBlancsView } from './components/ConcoursBlancsView';
 import { DashboardView } from './components/DashboardView';
@@ -16,7 +17,14 @@ import {
 import { StudyHubView } from './components/StudyHubView';
 import { SubjectsView } from './components/SubjectsView';
 import { TopBar } from './components/TopBar';
+import { CADRE_A_SUBJECT_MAP } from './data/cadreASubjects';
 import { auth, signInWithGoogle, signOutUser } from './firebase';
+import {
+  loadPublishedCadreABank,
+  pullAndMergeCadreAProgress,
+  pushCadreAAttemptToCloud,
+  pushCadreAProgressToCloud,
+} from './services/cadreAService';
 import {
   pullAndMergeCloudProgress,
   pushAttemptToCloud,
@@ -32,6 +40,14 @@ import type {
   SubjectSlug,
   UserProgress,
 } from './types/bank';
+import {
+  CADRE_A_EXAM_DURATION_SECONDS,
+  type CadreAAttempt,
+  type CadreABatch,
+  type CadreAModuleManifest,
+  type CadreAProgress,
+  type CadreAQuestion,
+} from './types/cadreA';
 import type { SubscriptionLicense } from './types/saas';
 import {
   allExams,
@@ -44,6 +60,16 @@ import {
   saveProgress,
   toggleBookmarkInProgress,
 } from './utils/bankStore';
+import {
+  loadCadreAProgress,
+  recordCadreAAttempt,
+  recordCadreAOutcome,
+  saveCadreAPausedExam,
+  saveCadreAProgress,
+  toCadreAAnswers,
+  toSessionQuestion,
+  toggleCadreABookmark,
+} from './utils/cadreAStore';
 import {
   clearStoredSubscriberSession,
   formatPlanLabel,
@@ -75,6 +101,21 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminPreviewAccess, setAdminPreviewAccess] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminModalTab, setAdminModalTab] = useState<'saas' | 'cadre-a'>('saas');
+
+  // Module Cadre A (ASF & Inspecteur du Trésor) state — isolated from 3,100 QCM bank
+  const [cadreAProgress, setCadreAProgress] = useState<CadreAProgress>(() =>
+    loadCadreAProgress()
+  );
+  const [cadreAManifest, setCadreAManifest] =
+    useState<CadreAModuleManifest | null>(null);
+  const [cadreAQuestions, setCadreAQuestions] = useState<CadreAQuestion[]>([]);
+  const [cadreABatches, setCadreABatches] = useState<CadreABatch[]>([]);
+  const [cadreALoading, setCadreALoading] = useState(false);
+  const [cadreALoadError, setCadreALoadError] = useState<string | null>(null);
+  const [cadreAFromCache, setCadreAFromCache] = useState(false);
+  const [cadreASourceMode, setCadreASourceMode] = useState<'cloud' | 'bundled'>('cloud');
+  const [cadreALoadedOnce, setCadreALoadedOnce] = useState(false);
 
   // Firebase Auth & Cloud Sync state
   const [user, setUser] = useState<User | null>(null);
@@ -86,7 +127,10 @@ export default function App() {
 
   const progressRef = useRef(progress);
   progressRef.current = progress;
+  const cadreAProgressRef = useRef(cadreAProgress);
+  cadreAProgressRef.current = cadreAProgress;
   const syncTimerRef = useRef<number | null>(null);
+  const cadreASyncTimerRef = useRef<number | null>(null);
 
   const runCloudPush = useCallback(
     async (targetUser: User, stateToSync: UserProgress) => {
@@ -201,12 +245,65 @@ export default function App() {
         );
         setSyncStatus('synced');
         setLastSyncIso(new Date().toISOString());
+
+        // Merge Cadre A progress privately when signed in
+        const mergedCadreA = await pullAndMergeCadreAProgress(
+          nextUser.uid,
+          cadreAProgressRef.current
+        );
+        saveCadreAProgress(mergedCadreA);
+        setCadreAProgress(mergedCadreA);
+        await pushCadreAProgressToCloud(nextUser.uid, mergedCadreA);
       } catch {
         setSyncStatus('error');
       }
     });
     return unsub;
   }, []);
+
+  const refreshCadreABank = useCallback(async (forceRefresh = false) => {
+    setCadreALoading(true);
+    setCadreALoadError(null);
+    try {
+      const res = await loadPublishedCadreABank({ forceRefresh });
+      setCadreAManifest(res.manifest);
+      setCadreAQuestions(res.questions);
+      setCadreABatches(res.batches);
+      setCadreAFromCache(res.fromCache);
+      setCadreASourceMode(res.sourceMode);
+      setCadreALoadedOnce(true);
+    } catch (err) {
+      setCadreALoadError(
+        err instanceof Error ? err.message : 'Erreur de chargement du module.'
+      );
+    } finally {
+      setCadreALoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeView === 'cadre-a' && !cadreALoadedOnce && !cadreALoading) {
+      void refreshCadreABank(false);
+    }
+  }, [activeView, cadreALoadedOnce, cadreALoading, refreshCadreABank]);
+
+  const scheduleCadreACloudSync = useCallback(
+    (nextState: CadreAProgress) => {
+      if (!user) return;
+      if (cadreASyncTimerRef.current !== null) {
+        window.clearTimeout(cadreASyncTimerRef.current);
+      }
+      cadreASyncTimerRef.current = window.setTimeout(() => {
+        void pushCadreAProgressToCloud(user.uid, nextState);
+      }, 1500);
+    },
+    [user]
+  );
+
+  const cadreAQuestionById = useMemo(
+    () => Object.fromEntries(cadreAQuestions.map((q) => [q.id, q])),
+    [cadreAQuestions]
+  );
 
   const scheduleCloudSync = useCallback(
     (nextState: UserProgress) => {
@@ -447,13 +544,88 @@ export default function App() {
     setActiveView('dashboard');
   };
 
+  const handleStartCadreATraining = (title: string, qs: CadreAQuestion[]) => {
+    if (qs.length === 0) return;
+    setActiveSession({
+      id: `cadrea-train-${Date.now()}`,
+      title,
+      questions: qs.map(toSessionQuestion),
+      mode: 'learning',
+      sessionKind: 'cadre_a_training',
+      examNumber: null,
+      durationSecondsLimit: null,
+      subjectMetaMap: CADRE_A_SUBJECT_MAP,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartCadreAMockExam = (qs: CadreAQuestion[], resume = false) => {
+    if (qs.length === 0) return;
+    const paused = resume ? cadreAProgress.inProgressExam : null;
+    setActiveSession({
+      id: `cadrea-exam-${Date.now()}`,
+      title:
+        paused?.title ??
+        `Examen blanc Cadre A — ASF & Inspecteur du Trésor (${qs.length} Q)`,
+      questions: qs.map(toSessionQuestion),
+      mode: 'exam',
+      sessionKind: 'cadre_a_exam',
+      examNumber: null,
+      durationSecondsLimit: CADRE_A_EXAM_DURATION_SECONDS,
+      subjectMetaMap: CADRE_A_SUBJECT_MAP,
+      initialAnswers: paused?.answers,
+      initialFlagged: paused?.flaggedIds,
+      initialRemainingSeconds: paused?.remainingSeconds,
+      initialIndex: paused?.currentIndex,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleReviewCadreAAttempt = (attempt: CadreAAttempt) => {
+    const qs = attempt.questionIds
+      .map((id) => cadreAQuestionById[id])
+      .filter((q): q is CadreAQuestion => Boolean(q))
+      .map(toSessionQuestion);
+    if (qs.length === 0) return;
+    setActiveSession({
+      id: attempt.id,
+      title: attempt.title,
+      questions: qs,
+      mode: 'exam',
+      sessionKind: attempt.mode,
+      examNumber: null,
+      durationSecondsLimit: null,
+      subjectMetaMap: CADRE_A_SUBJECT_MAP,
+      viewOnlyCorrige: true,
+      existingAttempt: {
+        ...attempt,
+        examNumber: null,
+      },
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const isActiveCadreASession =
+    activeSession?.sessionKind === 'cadre_a_training' ||
+    activeSession?.sessionKind === 'cadre_a_exam';
+
   const hasAppAccess = Boolean(saasSession) || (Boolean(adminToken) && adminPreviewAccess);
+
+  const openAdminConsole = (nextTab: 'saas' | 'cadre-a' = 'saas') => {
+    setAdminModalTab(nextTab);
+    setAdminModalOpen(true);
+  };
 
   const adminModal = (
     <AdminSaasModal
       isOpen={adminModalOpen}
       adminToken={adminToken}
       hasAppAccess={hasAppAccess}
+      initialTab={adminModalTab}
+      onCadreABankChanged={() => void refreshCadreABank(true)}
       onSetAdminToken={(nextToken) => {
         setAdminToken(nextToken);
         if (!nextToken) {
@@ -470,7 +642,7 @@ export default function App() {
       <>
         <LoginView
           onSuccess={handleSaasLoginSuccess}
-          onBrandTripleClick={() => setAdminModalOpen(true)}
+          onBrandTripleClick={() => openAdminConsole('saas')}
         />
         <OfflineIndicator />
         {adminModal}
@@ -489,7 +661,7 @@ export default function App() {
           activeView={activeView}
           onNavigate={handleNavigate}
           onQuickStart={handleStartSprint}
-          onBrandTripleClick={() => setAdminModalOpen(true)}
+          onBrandTripleClick={() => openAdminConsole('saas')}
           reviewCount={reviewCount}
         />
 
@@ -499,21 +671,95 @@ export default function App() {
               key={activeSession.id}
               config={activeSession}
               progress={progress}
-              onRecordSingleOutcome={handleRecordSingleOutcome}
-              onCompleteSession={handleCompleteSession}
+              bookmarksOverride={
+                isActiveCadreASession ? cadreAProgress.bookmarks : undefined
+              }
+              onRecordSingleOutcome={(qId, ok) => {
+                if (isActiveCadreASession) {
+                  setCadreAProgress((prev) => {
+                    const next = recordCadreAOutcome(prev, qId, ok);
+                    scheduleCadreACloudSync(next);
+                    return next;
+                  });
+                } else {
+                  handleRecordSingleOutcome(qId, ok);
+                }
+              }}
+              onCompleteSession={(attempt) => {
+                if (
+                  attempt.mode === 'cadre_a_training' ||
+                  attempt.mode === 'cadre_a_exam'
+                ) {
+                  const caAttempt: CadreAAttempt = {
+                    id: attempt.id,
+                    mode: attempt.mode,
+                    title: attempt.title,
+                    dateIso: attempt.dateIso,
+                    totalQuestions: attempt.totalQuestions,
+                    correctCount: attempt.correctCount,
+                    scoreOutOf20: attempt.scoreOutOf20,
+                    durationSeconds: attempt.durationSeconds,
+                    answers: toCadreAAnswers(attempt.answers),
+                    questionIds: attempt.questionIds,
+                  };
+                  setCadreAProgress((prev) => {
+                    const next = recordCadreAAttempt(
+                      prev,
+                      caAttempt,
+                      cadreAQuestionById
+                    );
+                    if (user) {
+                      void pushCadreAProgressToCloud(user.uid, next);
+                      void pushCadreAAttemptToCloud(user.uid, caAttempt);
+                    }
+                    return next;
+                  });
+                } else {
+                  handleCompleteSession(attempt);
+                }
+              }}
               onSavePausedExam={handleSavePausedExam}
-              onToggleBookmark={handleToggleBookmark}
+              onSavePausedCustom={(paused) => {
+                if (!activeSession || activeSession.sessionKind !== 'cadre_a_exam') {
+                  return;
+                }
+                setCadreAProgress((prev) =>
+                  saveCadreAPausedExam(prev, {
+                    title: activeSession.title,
+                    questionIds: activeSession.questions.map((q) => q.id),
+                    answers: toCadreAAnswers(paused.answers),
+                    flaggedIds: paused.flaggedIds,
+                    remainingSeconds: paused.remainingSeconds,
+                    currentIndex: paused.currentIndex,
+                    updatedIso: new Date().toISOString(),
+                  })
+                );
+              }}
+              onToggleBookmark={(qId) => {
+                if (isActiveCadreASession) {
+                  setCadreAProgress((prev) => {
+                    const next = toggleCadreABookmark(prev, qId);
+                    scheduleCadreACloudSync(next);
+                    return next;
+                  });
+                } else {
+                  handleToggleBookmark(qId);
+                }
+              }}
               onExit={() => {
                 const target =
-                  activeSession.sessionKind === 'defi'
-                    ? 'challenges'
-                    : activeSession.sessionKind === 'concours_blanc'
-                      ? 'exams'
-                      : activeSession.sessionKind === 'thematique'
-                        ? 'subjects'
-                        : activeSession.sessionKind === 'rattrapage'
-                          ? 'review'
-                          : 'dashboard';
+                  activeSession.sessionKind === 'cadre_a_training' ||
+                  activeSession.sessionKind === 'cadre_a_exam'
+                    ? 'cadre-a'
+                    : activeSession.sessionKind === 'defi'
+                      ? 'challenges'
+                      : activeSession.sessionKind === 'concours_blanc'
+                        ? 'exams'
+                        : activeSession.sessionKind === 'thematique'
+                          ? 'subjects'
+                          : activeSession.sessionKind === 'rattrapage'
+                            ? 'review'
+                            : 'dashboard';
                 setActiveSession(null);
                 setActiveView(target);
               }}
@@ -560,6 +806,29 @@ export default function App() {
               progress={progress}
               onStartExam={handleStartExam}
               onViewOfficialCorrige={handleViewOfficialCorrige}
+            />
+          ) : activeView === 'cadre-a' ? (
+            <CadreAView
+              manifest={cadreAManifest}
+              questions={cadreAQuestions}
+              batches={cadreABatches}
+              progress={cadreAProgress}
+              loading={cadreALoading}
+              loadError={cadreALoadError}
+              fromCache={cadreAFromCache}
+              sourceMode={cadreASourceMode}
+              onRefresh={() => void refreshCadreABank(true)}
+              onStartTraining={handleStartCadreATraining}
+              onStartMockExam={handleStartCadreAMockExam}
+              onReviewAttempt={handleReviewCadreAAttempt}
+              onToggleBookmark={(qId) => {
+                setCadreAProgress((prev) => {
+                  const next = toggleCadreABookmark(prev, qId);
+                  scheduleCadreACloudSync(next);
+                  return next;
+                });
+              }}
+              onOpenAdmin={() => openAdminConsole('cadre-a')}
             />
           ) : activeView === 'challenges' ? (
             <ChallengesView

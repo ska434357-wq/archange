@@ -38,11 +38,14 @@ import type {
   SaasStats,
 } from '../types/saas';
 import { formatPlanLabel, formatSaasDate } from '../utils/saasAuth';
+import { AdminCadreAPanel } from './AdminCadreAPanel';
 
 interface AdminSaasModalProps {
   isOpen: boolean;
   adminToken: string | null;
   hasAppAccess: boolean;
+  initialTab?: 'saas' | 'cadre-a';
+  onCadreABankChanged?: () => void;
   onSetAdminToken: (token: string | null) => void;
   onEnterAsAdmin: () => void;
   onClose: () => void;
@@ -65,10 +68,13 @@ export function AdminSaasModal({
   isOpen,
   adminToken,
   hasAppAccess,
+  initialTab = 'saas',
+  onCadreABankChanged,
   onSetAdminToken,
   onEnterAsAdmin,
   onClose,
 }: AdminSaasModalProps) {
+  const [adminTab, setAdminTab] = useState<'saas' | 'cadre-a'>(initialTab);
   const [fbUser, setFbUser] = useState<User | null>(() => auth.currentUser);
   const [apiAvailable, setApiAvailable] = useState<boolean>(false);
   const [apiNeedsSetup, setApiNeedsSetup] = useState<boolean>(false);
@@ -178,12 +184,13 @@ export function AdminSaasModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setAdminTab(initialTab);
     if (!adminToken) {
       void refreshAuthGateStatus();
     } else {
       void fetchCodes(adminToken);
     }
-  }, [isOpen, adminToken, fbUser, refreshAuthGateStatus, fetchCodes]);
+  }, [isOpen, initialTab, adminToken, fbUser, refreshAuthGateStatus, fetchCodes]);
 
   const handleCopy = async (text: string, key: string) => {
     try {
@@ -713,8 +720,41 @@ export function AdminSaasModal({
             </div>
           </header>
 
+          {/* Console Primary Tab Switcher */}
+          <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-5 py-2.5 sm:px-6">
+            <button
+              type="button"
+              onClick={() => setAdminTab('saas')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                adminTab === 'saas'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+              }`}
+            >
+              Licences & Codes SaaS
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('cadre-a')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                adminTab === 'cadre-a'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+              }`}
+            >
+              Cadre A · QCM (MEF)
+            </button>
+          </div>
+
           {/* Scrollable Body */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+            {adminTab === 'cadre-a' ? (
+              <AdminCadreAPanel
+                isCloudAdmin={isCloudAdmin}
+                onBankChanged={() => onCadreABankChanged?.()}
+              />
+            ) : (
+              <>
             {dashError && (
               <div
                 role="alert"
@@ -1097,6 +1137,8 @@ export function AdminSaasModal({
                 </div>
               )}
             </section>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -164,6 +164,30 @@ export function DashboardView({
         </div>
       </section>
 
+      {/* New Module Spotlight: Concours Professionnels – Cadre A */}
+      <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-5 sm:flex-row sm:items-center">
+        <div className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">
+            Nouveau module · CONCOURS PROFESSIONNELS – CADRE A
+          </p>
+          <h2 className="font-display text-lg font-semibold text-slate-950">
+            Administrateur des services financiers & Inspecteur du Trésor
+          </h2>
+          <p className="text-xs text-slate-600 sm:text-sm">
+            Ministère de l’Économie et des Finances du Burkina Faso · Architecture évolutive
+            de 1 000 QCM (lots de 100), entraînement expliqué et examen blanc de 2 heures.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('cadre-a')}
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-sky-700 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900 transition-colors hover:bg-sky-100 whitespace-nowrap shrink-0"
+        >
+          <span>Ouvrir le module Cadre A</span>
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </section>
+
       {/* In-Progress Exam Resume Banner */}
       {progress.inProgressExam && (
         <section className="flex flex-col justify-between gap-4 rounded-xl border border-sky-200 bg-sky-50/70 px-6 py-4 sm:flex-row sm:items-center">

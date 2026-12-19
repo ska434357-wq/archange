@@ -25,15 +25,30 @@ import {
   isAnswerCorrect,
 } from '../utils/bankStore';
 
+export interface SessionSubjectMeta {
+  label: string;
+  shortLabel: string;
+  accentText: string;
+  accentBar: string;
+}
+
 export interface ActiveSessionConfig {
   id: string;
   title: string;
   questions: Question[];
   mode: 'learning' | 'exam';
-  sessionKind: 'concours_blanc' | 'thematique' | 'rattrapage' | 'sprint' | 'defi';
+  sessionKind:
+    | 'concours_blanc'
+    | 'thematique'
+    | 'rattrapage'
+    | 'sprint'
+    | 'defi'
+    | 'cadre_a_training'
+    | 'cadre_a_exam';
   examNumber: number | null;
   challengeId?: string;
   durationSecondsLimit: number | null;
+  subjectMetaMap?: Record<string, SessionSubjectMeta>;
   initialAnswers?: Record<string, OptionKey[]>;
   initialFlagged?: string[];
   initialRemainingSeconds?: number;
@@ -45,9 +60,16 @@ export interface ActiveSessionConfig {
 interface SessionRunnerProps {
   config: ActiveSessionConfig;
   progress: UserProgress;
+  bookmarksOverride?: string[];
   onRecordSingleOutcome: (questionId: string, correct: boolean) => void;
   onCompleteSession: (attempt: ExamAttempt) => void;
   onSavePausedExam: (state: UserProgress['inProgressExam']) => void;
+  onSavePausedCustom?: (state: {
+    answers: Record<string, OptionKey[]>;
+    flaggedIds: string[];
+    remainingSeconds: number;
+    currentIndex: number;
+  }) => void;
   onToggleBookmark: (questionId: string) => void;
   onExit: () => void;
 }
@@ -55,12 +77,23 @@ interface SessionRunnerProps {
 export function SessionRunner({
   config,
   progress,
+  bookmarksOverride,
   onRecordSingleOutcome,
   onCompleteSession,
   onSavePausedExam,
+  onSavePausedCustom,
   onToggleBookmark,
   onExit,
 }: SessionRunnerProps) {
+  const activeBookmarks = bookmarksOverride ?? progress.bookmarks;
+  const resolveSubject = (slug: string): SessionSubjectMeta =>
+    config.subjectMetaMap?.[slug] ??
+    SUBJECT_MAP[slug as SubjectSlug] ?? {
+      label: slug,
+      shortLabel: slug,
+      accentText: 'text-sky-700',
+      accentBar: 'bg-sky-700',
+    };
   const [phase, setPhase] = useState<'active' | 'corrige'>(
     config.viewOnlyCorrige ? 'corrige' : 'active'
   );
@@ -118,7 +151,7 @@ export function SessionRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remainingSeconds, phase, isTimed]);
 
-  // Persist paused exam progress periodically if Concours Blanc
+  // Persist paused exam progress periodically if Concours Blanc or Cadre A Exam
   useEffect(() => {
     if (
       phase === 'active' &&
@@ -132,6 +165,17 @@ export function SessionRunner({
         remainingSeconds,
         currentIndex,
         updatedIso: new Date().toISOString(),
+      });
+    } else if (
+      phase === 'active' &&
+      config.sessionKind === 'cadre_a_exam' &&
+      onSavePausedCustom
+    ) {
+      onSavePausedCustom({
+        answers,
+        flaggedIds,
+        remainingSeconds,
+        currentIndex,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -388,12 +432,12 @@ export function SessionRunner({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {Object.entries(summary.bySubj).map(([slug, data]) => {
-                      const meta = SUBJECT_MAP[slug as SubjectSlug];
+                      const meta = resolveSubject(slug);
                       const pct = Math.round((data.right / data.total) * 100);
                       return (
                         <tr key={slug}>
                           <td className="px-6 py-3 font-medium text-slate-900">
-                            {meta?.label ?? slug}
+                            {meta.label}
                           </td>
                           <td className="px-6 py-3 font-mono text-slate-700 tabular-nums">
                             {data.total}
@@ -457,8 +501,8 @@ export function SessionRunner({
             {filteredCorrige.map((q) => {
               const userSel = answers[q.id] ?? [];
               const ok = isAnswerCorrect(q, userSel);
-              const subj = SUBJECT_MAP[q.subject];
-              const bookmarked = progress.bookmarks.includes(q.id);
+              const subj = resolveSubject(q.subject);
+              const bookmarked = activeBookmarks.includes(q.id);
               const entries = getOptionEntries(q);
 
               return (
@@ -477,7 +521,9 @@ export function SessionRunner({
                           {subj.shortLabel}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">Page {q.bookPage}</span>
+                        <span className="font-mono tabular-nums">
+                          {q.bookPage > 0 ? `Page ${q.bookPage}` : q.chapter}
+                        </span>
                         {!isOfficialReadOnly && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -618,7 +664,7 @@ export function SessionRunner({
     );
   }
 
-  const subjMeta = SUBJECT_MAP[currentQ.subject];
+  const subjMeta = resolveSubject(currentQ.subject);
   const entries = getOptionEntries(currentQ);
   const selectedForCurrent = answers[currentQ.id] ?? [];
   const isMulti = currentQ.correctAnswers.length > 1;
@@ -626,7 +672,7 @@ export function SessionRunner({
     config.mode === 'learning' && Boolean(validatedLearning[currentQ.id]);
   const isCurrentRight = isAnswerCorrect(currentQ, selectedForCurrent);
   const isFlagged = flaggedIds.includes(currentQ.id);
-  const isBookmarked = progress.bookmarks.includes(currentQ.id);
+  const isBookmarked = activeBookmarks.includes(currentQ.id);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
@@ -727,7 +773,9 @@ export function SessionRunner({
               <span>{currentQ.subtopic}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
-                {currentQ.sourceBook ? `${currentQ.sourceBook} · ` : ''}Page {currentQ.bookPage}
+                {currentQ.bookPage > 0
+                  ? `${currentQ.sourceBook ? `${currentQ.sourceBook} · ` : ''}Page ${currentQ.bookPage}`
+                  : `${currentQ.sourceBook ? `${currentQ.sourceBook} · ` : ''}${currentQ.chapter}`}
               </span>
             </div>
 

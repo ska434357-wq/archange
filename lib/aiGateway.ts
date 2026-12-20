@@ -59,11 +59,12 @@ export interface AiGatewayDeps {
 
 const GATEWAY_ENDPOINT = 'https://ai-gateway.vercel.sh/v1/chat/completions';
 
-const DEFAULT_PRIMARY_MODEL = 'meta/llama-3.2-3b';
+const DEFAULT_PRIMARY_MODEL = 'nvidia/nemotron-3.5-lightning-free';
 const DEFAULT_FALLBACK_MODELS = [
+  'recursive/flint-v1.1',
+  'reflection/beam-contributor',
   'mistral/ministral-8b',
-  'meta/llama-3.2-11b',
-  'google/gemini-2.5-flash',
+  'google/gemini-2.5-flash-lite',
 ];
 
 const MAX_MESSAGES = 8;
@@ -71,7 +72,7 @@ const MAX_MESSAGE_CHARS = 1200;
 const MAX_SNIPPETS = 5;
 const MAX_SNIPPET_CHARS = 550;
 const MAX_CONTEXT_FIELD_CHARS = 900;
-const MAX_OUTPUT_TOKENS = 750;
+const MAX_OUTPUT_TOKENS = 1500;
 const BURST_LIMIT_PER_MIN = 10;
 
 interface FirebaseConfigMeta {
@@ -573,8 +574,10 @@ export async function callVercelAiGateway(params: {
         parsedMsg = errText.slice(0, 200);
       }
 
-      // Retry with the next fallback model if the current one isn't eligible on free tier or is missing/rate-limited
-      if ([403, 404, 429, 503].includes(upstream.status)) {
+      console.warn(`AI gateway model ${model} returned HTTP ${upstream.status}`);
+
+      // Retry with the next fallback model if the current one isn't eligible, missing, rate-limited, or hit a transient 5xx
+      if ([403, 404, 429, 500, 502, 503, 504].includes(upstream.status)) {
         lastError =
           upstream.status === 403
             ? "Aucun modèle gratuit éligible n'a répondu sur Vercel AI Gateway. Vérifiez AI_GATEWAY_MODEL dans vos variables serveur."

@@ -9,7 +9,7 @@ import {
   callVercelAiGateway,
   validateAiChatPayload,
   type AiGatewayDeps,
-} from './lib/aiGateway';
+} from './lib/aiGateway.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -564,83 +564,103 @@ async function startServer() {
   };
 
   app.get('/api/ai/status', async (req: Request, res: Response) => {
-    const status = await buildAiStatus(req.headers.authorization, aiDeps);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(status);
+    try {
+      const status = await buildAiStatus(req.headers.authorization, aiDeps);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(status);
+    } catch (err) {
+      console.error('AI status error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Impossible de vérifier le statut du service IA.' });
+    }
   });
 
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
-    const caller = await authenticateAiCaller(req.headers.authorization, aiDeps);
-    if (!caller) {
-      res.status(401).json({
-        error: "Authentification requise : connectez-vous avec votre code d'accès ou votre compte Google.",
+    try {
+      const caller = await authenticateAiCaller(req.headers.authorization, aiDeps);
+      if (!caller) {
+        res.status(401).json({
+          error: "Authentification requise : connectez-vous avec votre code d'accès ou votre compte Google.",
+        });
+        return;
+      }
+
+      const validation = validateAiChatPayload(req.body);
+      if (validation.ok === false) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+
+      const result = await callVercelAiGateway({
+        payload: validation.data,
+        caller,
+        ip: req.ip || 'unknown',
       });
-      return;
-    }
 
-    const validation = validateAiChatPayload(req.body);
-    if (validation.ok === false) {
-      res.status(400).json({ error: validation.error });
-      return;
-    }
+      if (!result.response) {
+        res.status(result.status).json({
+          error: result.errorMessage || 'Service IA momentanément indisponible.',
+          remainingToday: result.remainingToday,
+        });
+        return;
+      }
 
-    const result = await callVercelAiGateway({
-      payload: validation.data,
-      caller,
-      ip: req.ip || 'unknown',
-    });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Concours-AI-Remaining', String(result.remainingToday));
+      if (result.modelUsed) {
+        res.setHeader('X-Concours-AI-Model', result.modelUsed);
+      }
 
-    if (!result.response) {
-      res.status(result.status).json({
-        error: result.errorMessage || 'Service IA momentanément indisponible.',
-        remainingToday: result.remainingToday,
-      });
-      return;
-    }
+      const upstreamType = (result.response.headers.get('content-type') || '').toLowerCase();
+      const shouldStream =
+        validation.data.stream &&
+        Boolean(result.response.body) &&
+        !upstreamType.includes('application/json');
 
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Concours-AI-Remaining', String(result.remainingToday));
-    if (result.modelUsed) {
-      res.setHeader('X-Concours-AI-Model', result.modelUsed);
-    }
+      if (shouldStream && result.response.body) {
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
 
-    if (validation.data.stream && result.response.body) {
-      res.status(200);
-      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      res.setHeader('Connection', 'keep-alive');
-      res.setHeader('X-Accel-Buffering', 'no');
-
-      const reader = result.response.body.getReader();
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            res.write(Buffer.from(value));
+        const reader = result.response.body.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              res.write(Buffer.from(value));
+            }
           }
+        } catch {
+          // Client disconnected or stream ended
+        } finally {
+          res.end();
         }
+        return;
+      }
+
+      try {
+        const data = (await result.response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        res.json({
+          text: data.choices?.[0]?.message?.content || '',
+          model: result.modelUsed,
+          remainingToday: result.remainingToday,
+        });
       } catch {
-        // Client disconnected or stream ended
-      } finally {
+        res.status(502).json({
+          error: 'Réponse invalide reçue du service IA.',
+          remainingToday: result.remainingToday,
+        });
+      }
+    } catch (err) {
+      console.error('AI chat error:', err instanceof Error ? err.message : 'unknown');
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Erreur interne du service IA.' });
+      } else {
         res.end();
       }
-      return;
-    }
-
-    try {
-      const data = (await result.response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      res.json({
-        text: data.choices?.[0]?.message?.content || '',
-        model: result.modelUsed,
-        remainingToday: result.remainingToday,
-      });
-    } catch {
-      res.status(502).json({
-        error: 'Réponse invalide reçue du service IA.',
-        remainingToday: result.remainingToday,
-      });
     }
   });
 

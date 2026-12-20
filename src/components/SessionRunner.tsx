@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  MessageSquareText,
   Pause,
   Play,
   XCircle,
 } from 'lucide-react';
 import { SUBJECT_MAP } from '../data/subjects';
+import type { AiQuestionContext } from '../types/ai';
 import type {
   ExamAttempt,
   OptionKey,
@@ -71,6 +73,7 @@ interface SessionRunnerProps {
     currentIndex: number;
   }) => void;
   onToggleBookmark: (questionId: string) => void;
+  onAskAi?: (ctx: AiQuestionContext) => void;
   onExit: () => void;
 }
 
@@ -83,8 +86,32 @@ export function SessionRunner({
   onSavePausedExam,
   onSavePausedCustom,
   onToggleBookmark,
+  onAskAi,
   onExit,
 }: SessionRunnerProps) {
+  const buildAiContext = (q: Question, userSel: OptionKey[]): AiQuestionContext => {
+    const subj = resolveSubject(q.subject);
+    const isCadreA =
+      config.sessionKind === 'cadre_a_training' ||
+      config.sessionKind === 'cadre_a_exam';
+    const opts: Record<string, string> = {};
+    for (const [k, v] of getOptionEntries(q)) {
+      opts[k] = v;
+    }
+    return {
+      id: q.id,
+      title: config.title,
+      subject: subj.label,
+      chapter: q.chapter,
+      question: q.question,
+      options: opts,
+      correctAnswers: q.correctAnswers,
+      userAnswers: userSel,
+      explanation: q.explanation,
+      reference: q.bookPage > 0 ? `${q.sourceBook ? `${q.sourceBook} · ` : ''}Page ${q.bookPage}` : q.sourceBook,
+      scope: isCadreA ? 'cadre-a' : 'general',
+    };
+  };
   const activeBookmarks = bookmarksOverride ?? progress.bookmarks;
   const resolveSubject = (slug: string): SessionSubjectMeta =>
     config.subjectMetaMap?.[slug] ??
@@ -639,6 +666,19 @@ export function SessionRunner({
                       {q.explanation}
                     </div>
                   )}
+
+                  {onAskAi && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onAskAi(buildAiContext(q, userSel))}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 transition-colors hover:border-sky-300 hover:bg-sky-50"
+                      >
+                        <MessageSquareText className="h-3.5 w-3.5" />
+                        <span>Expliquer avec Concours+ AI</span>
+                      </button>
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -921,6 +961,18 @@ export function SessionRunner({
                 <p className="text-sm leading-relaxed text-slate-700">
                   {currentQ.explanation}
                 </p>
+              )}
+              {onAskAi && (
+                <div className="pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onAskAi(buildAiContext(currentQ, selectedForCurrent))}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 transition-colors hover:border-sky-300 hover:bg-sky-50"
+                  >
+                    <MessageSquareText className="h-3.5 w-3.5" />
+                    <span>Approfondir avec Concours+ AI</span>
+                  </button>
+                </div>
               )}
             </div>
           )}

@@ -101,6 +101,7 @@ export type AppView =
   | 'exams'
   | 'cadre-a'
   | 'challenges'
+  | 'ai'
   | 'explorer'
   | 'review'
   | 'session';

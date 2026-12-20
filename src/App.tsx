@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminSaasModal } from './components/AdminSaasModal';
 import { CadreAView } from './components/CadreAView';
 import { ChallengesView } from './components/ChallengesView';
+import { ConcoursAiView } from './components/ConcoursAiView';
 import { ConcoursBlancsView } from './components/ConcoursBlancsView';
 import { DashboardView } from './components/DashboardView';
 import { ExplorerView } from './components/ExplorerView';
@@ -33,6 +34,7 @@ import {
   type CloudChallenge,
 } from './services/cloudSync';
 import { verifyCloudLicense } from './services/saasService';
+import type { AiQuestionContext } from './types/ai';
 import type {
   AppView,
   ExamAttempt,
@@ -87,6 +89,8 @@ export default function App() {
     useState<SubjectSlug>('actualites-burkina');
   const [activeSession, setActiveSession] =
     useState<ActiveSessionConfig | null>(null);
+  const [pendingAiQuestion, setPendingAiQuestion] =
+    useState<AiQuestionContext | null>(null);
 
   // SaaS Subscription & Hidden Admin Console state (adminToken stays strictly in React memory)
   const [saasSession, setSaasSession] = useState<StoredSubscriberSession | null>(() => {
@@ -746,6 +750,12 @@ export default function App() {
                   handleToggleBookmark(qId);
                 }
               }}
+              onAskAi={(ctx) => {
+                setPendingAiQuestion(ctx);
+                setActiveSession(null);
+                setActiveView('ai');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onExit={() => {
                 const target =
                   activeSession.sessionKind === 'cadre_a_training' ||
@@ -842,6 +852,12 @@ export default function App() {
                 if (user) void runCloudPush(user, progress);
               }}
               onStartChallenge={handleStartChallenge}
+            />
+          ) : activeView === 'ai' ? (
+            <ConcoursAiView
+              adminToken={adminToken}
+              pendingQuestionContext={pendingAiQuestion}
+              onConsumeQuestionContext={() => setPendingAiQuestion(null)}
             />
           ) : activeView === 'explorer' ? (
             <ExplorerView

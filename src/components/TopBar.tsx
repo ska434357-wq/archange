@@ -27,6 +27,7 @@ export function TopBar({
     { id: 'study', label: 'Fiches & Flash' },
     { id: 'exams', label: 'Concours Blancs' },
     { id: 'challenges', label: 'Défis · Cloud' },
+    { id: 'ai', label: 'Concours+ AI' },
   ];
 
   const handleSelect = (id: AppView) => {
@@ -54,7 +55,7 @@ export function TopBar({
         {/* Zone 2: concise single-line text nav links */}
         <nav
           aria-label="Navigation principale"
-          className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600"
+          className="hidden lg:flex items-center gap-4 xl:gap-5 text-sm font-medium text-slate-600"
         >
           {navItems.map((item) => {
             const isActive = activeView === item.id;
@@ -96,7 +97,7 @@ export function TopBar({
             onClick={() => setMobileOpen((v) => !v)}
             aria-label={mobileOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
             aria-expanded={mobileOpen}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 md:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -104,7 +105,7 @@ export function TopBar({
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-3 md:hidden">
+        <div className="border-t border-slate-200 bg-white px-4 py-3 lg:hidden">
           <nav className="flex flex-col gap-1" aria-label="Navigation mobile">
             {navItems.map((item) => {
               const isActive = activeView === item.id;

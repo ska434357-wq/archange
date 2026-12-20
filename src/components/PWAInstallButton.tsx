@@ -116,7 +116,7 @@ export function OfflineIndicator() {
 
   return (
     <div className="fixed bottom-4 left-4 z-40 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 shadow-sm">
-      Mode hors ligne — Banque de 3 100 QCM disponible en cache local
+      Mode hors ligne — Banque de 4 100 QCM disponible en cache local
     </div>
   );
 }

@@ -124,7 +124,7 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
                     Accédez à votre espace de réussite aux concours.
                   </h1>
                   <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
-                    3 100 QCM corrigés et commentés, 23 concours blancs chronométrés et
+                    4 100 QCM corrigés et commentés, 23 concours blancs chronométrés et
                     11 fiches de synthèse accessibles en ligne comme hors connexion.
                   </p>
                 </div>

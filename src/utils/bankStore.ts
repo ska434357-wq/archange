@@ -1,4 +1,5 @@
 import rawBank from '../data/questionBank.json';
+import { ACTU_2025_2026_QUESTIONS } from '../data/actu2025_2026';
 import type {
   ConcoursBlanc,
   ExamAttempt,
@@ -13,7 +14,10 @@ const STORAGE_KEY = 'concours_plus_2024_progress_v1';
 
 export const questionBank: QuestionBankData = rawBank as QuestionBankData;
 
-export const allQuestions: Question[] = questionBank.questions;
+export const allQuestions: Question[] = [
+  ...questionBank.questions,
+  ...ACTU_2025_2026_QUESTIONS,
+];
 export const allExams: ConcoursBlanc[] = questionBank.exams;
 
 export const questionById: Record<string, Question> = Object.fromEntries(

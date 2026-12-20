@@ -434,7 +434,7 @@ function buildSystemPrompt(payload: AiChatRequestPayload): string {
       ? 'Concours professionnels Cadre A du Burkina Faso (Administrateur des services financiers et Inspecteur du Trésor, Ministère de l’Économie et des Finances, normes UEMOA/BCEAO, LOLF, RGCP, CGI, SYSCOHADA, marchés publics).'
       : payload.scope === 'general'
         ? 'Concours directs et professionnels de la fonction publique du Burkina Faso (Grand Livre 2024 & Le Grand Guide : actualités Burkina, Afrique/monde, français, maths, physique-chimie, SVT, éco-droit-socio, psychotechnique).'
-        : 'Ensemble des concours directs et professionnels du Burkina Faso (socle général 3 100 QCM et spécialité Cadre A MEF / Trésor).';
+        : 'Ensemble des concours directs et professionnels du Burkina Faso (socle général 4 100 QCM incluant actualités 2025–2026 et spécialité Cadre A MEF / Trésor).';
 
   const parts: string[] = [
     "Tu es CONCOURS+ AI, le tuteur pédagogique officiel intégré à l'application CONCOURS+ (Burkina Faso).",

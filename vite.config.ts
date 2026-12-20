@@ -25,7 +25,7 @@ export default defineConfig(() => {
           name: 'Concours+ — Préparation Concours',
           short_name: 'Concours+',
           description:
-            'Plateforme interactive de préparation aux concours : 3 100 QCM corrigés, 23 concours blancs et fiches mémos.',
+            'Plateforme interactive de préparation aux concours : 4 100 QCM corrigés, 23 concours blancs et fiches mémos.',
           theme_color: '#0369a1',
           background_color: '#f8fafc',
           display: 'standalone',
@@ -55,7 +55,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /^\/src\//],
           runtimeCaching: [
             {

@@ -6,7 +6,7 @@ export const SUBJECTS: SubjectMeta[] = [
     label: 'Burkina Faso & Actualités Nationales',
     shortLabel: 'Burkina & Actu',
     description:
-      'Actualités nationales 2023–2024, figures historiques (Thomas Sankara, Norbert Zongo), institutions, géographie et démographie.',
+      'Actualités nationales 2023–2026, réforme territoriale 2025, figures historiques (Thomas Sankara, Norbert Zongo), institutions, géographie et démographie.',
     pageRange: 'Pages 5 – 33',
     accentText: 'text-sky-700',
     accentBar: 'bg-sky-700',
@@ -16,7 +16,7 @@ export const SUBJECTS: SubjectMeta[] = [
     label: 'Afrique & Actualités Internationales',
     shortLabel: 'Afrique & Monde',
     description:
-      'CEDEAO, UEMOA, histoire des indépendances, figures panafricaines et actualités géopolitiques 2023–2024.',
+      'CEDEAO, AES, UEMOA, histoire des indépendances, figures panafricaines et actualités géopolitiques 2023–2026 (Afrique de l’Ouest et Monde).',
     pageRange: 'Pages 34 – 48',
     accentText: 'text-teal-700',
     accentBar: 'bg-teal-700',
@@ -36,7 +36,7 @@ export const SUBJECTS: SubjectMeta[] = [
     label: 'Connaissances Générales',
     shortLabel: 'Culture Générale',
     description:
-      'Inventions et inventeurs célèbres, astronomie, records mondiaux, patrimoine culturel et synthèses 2024.',
+      'Inventions et inventeurs célèbres, prix Nobel 2025–2026, espace, IA, records mondiaux, patrimoine UNESCO et synthèses d’actualité.',
     pageRange: 'Pages 57 – 68',
     accentText: 'text-slate-700',
     accentBar: 'bg-slate-700',
@@ -46,7 +46,7 @@ export const SUBJECTS: SubjectMeta[] = [
     label: 'Français & Littérature',
     shortLabel: 'Français',
     description:
-      'Littérature burkinabè et africaine, littérature française, poésie, figures de style, grammaire, orthographe et conjugaison.',
+      'Littérature burkinabè, africaine et française, prix littéraires 2025–2026, poésie, figures de style, grammaire, orthographe et conjugaison.',
     pageRange: 'Pages 69 – 117',
     accentText: 'text-blue-700',
     accentBar: 'bg-blue-700',
@@ -86,7 +86,7 @@ export const SUBJECTS: SubjectMeta[] = [
     label: 'Économie, Droit, Psycho & Socio',
     shortLabel: 'Éco-Droit-Socio',
     description:
-      'Institutions judiciaires, droit civil et administratif, OHADA, concepts économiques et sociologiques.',
+      'Institutions judiciaires, droit civil et administratif, OHADA, concepts et actualités économiques 2025–2026, sociologie.',
     pageRange: 'Pages 168 – 174',
     accentText: 'text-violet-700',
     accentBar: 'bg-violet-700',

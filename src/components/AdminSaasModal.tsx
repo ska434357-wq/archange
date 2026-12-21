@@ -39,13 +39,15 @@ import type {
 } from '../types/saas';
 import { formatPlanLabel, formatSaasDate } from '../utils/saasAuth';
 import { AdminCadreAPanel } from './AdminCadreAPanel';
+import { AdminNotificationsPanel } from './AdminNotificationsPanel';
 
 interface AdminSaasModalProps {
   isOpen: boolean;
   adminToken: string | null;
   hasAppAccess: boolean;
-  initialTab?: 'saas' | 'cadre-a';
+  initialTab?: 'saas' | 'cadre-a' | 'notifications';
   onCadreABankChanged?: () => void;
+  onNotificationsChanged?: () => void;
   onSetAdminToken: (token: string | null) => void;
   onEnterAsAdmin: () => void;
   onClose: () => void;
@@ -70,11 +72,12 @@ export function AdminSaasModal({
   hasAppAccess,
   initialTab = 'saas',
   onCadreABankChanged,
+  onNotificationsChanged,
   onSetAdminToken,
   onEnterAsAdmin,
   onClose,
 }: AdminSaasModalProps) {
-  const [adminTab, setAdminTab] = useState<'saas' | 'cadre-a'>(initialTab);
+  const [adminTab, setAdminTab] = useState<'saas' | 'cadre-a' | 'notifications'>(initialTab);
   const [fbUser, setFbUser] = useState<User | null>(() => auth.currentUser);
   const [apiAvailable, setApiAvailable] = useState<boolean>(false);
   const [apiNeedsSetup, setApiNeedsSetup] = useState<boolean>(false);
@@ -721,7 +724,7 @@ export function AdminSaasModal({
           </header>
 
           {/* Console Primary Tab Switcher */}
-          <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-5 py-2.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-2.5 sm:px-6">
             <button
               type="button"
               onClick={() => setAdminTab('saas')}
@@ -744,6 +747,17 @@ export function AdminSaasModal({
             >
               Cadre A · QCM (MEF)
             </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('notifications')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                adminTab === 'notifications'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+              }`}
+            >
+              Notifications & Actualités
+            </button>
           </div>
 
           {/* Scrollable Body */}
@@ -752,6 +766,12 @@ export function AdminSaasModal({
               <AdminCadreAPanel
                 isCloudAdmin={isCloudAdmin}
                 onBankChanged={() => onCadreABankChanged?.()}
+              />
+            ) : adminTab === 'notifications' ? (
+              <AdminNotificationsPanel
+                adminToken={adminToken}
+                isCloudAdmin={isCloudAdmin}
+                onDataChanged={() => onNotificationsChanged?.()}
               />
             ) : (
               <>

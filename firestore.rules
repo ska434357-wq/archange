@@ -466,6 +466,168 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDateKey(key) {
+      return key is string && key.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidSubId(id) {
+      return id is string && id.size() >= 16 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAppNotification(data, notifId) {
+      return data.keys().hasAll([
+          'id', 'title', 'body', 'category', 'priority', 'status',
+          'targetView', 'sourceUrl', 'publishAtIso', 'createdBy',
+          'createdAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'body', 'category', 'priority', 'status',
+          'targetView', 'sourceUrl', 'publishAtIso', 'createdBy',
+          'createdAtIso', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == notifId
+        && isValidId(data.id)
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 140
+        && data.body is string
+        && data.body.size() >= 3
+        && data.body.size() <= 1500
+        && data.category is string
+        && data.category in ['question_du_jour', 'defi_quotidien', 'rappel', 'actualite']
+        && data.priority is string
+        && data.priority in ['normal', 'important', 'urgent']
+        && data.status is string
+        && data.status in ['published', 'scheduled', 'draft', 'archived']
+        && data.targetView is string
+        && data.targetView in ['dashboard', 'daily-question', 'daily-challenge', 'review', 'subjects', 'exams', 'cadre-a']
+        && data.sourceUrl is string
+        && data.sourceUrl.size() <= 300
+        && (data.sourceUrl == '' || data.sourceUrl.matches('^https://.*'))
+        && data.publishAtIso is string
+        && data.publishAtIso.size() >= 10
+        && data.publishAtIso.size() <= 40
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.createdAtIso is string
+        && data.createdAtIso.size() >= 10
+        && data.createdAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyContent(data, dateKey) {
+      return data.keys().hasAll([
+          'dateKey', 'dailyQuestionId', 'dailyQuestionNote', 'challengeTitle',
+          'challengeQuestionIds', 'challengeDurationMinutes', 'updatedBy',
+          'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dateKey', 'dailyQuestionId', 'dailyQuestionNote', 'challengeTitle',
+          'challengeQuestionIds', 'challengeDurationMinutes', 'updatedBy',
+          'updatedAtIso', 'updatedAt'
+        ])
+        && data.dateKey is string
+        && data.dateKey == dateKey
+        && isValidDateKey(data.dateKey)
+        && data.dailyQuestionId is string
+        && data.dailyQuestionId.size() <= 128
+        && data.dailyQuestionNote is string
+        && data.dailyQuestionNote.size() <= 500
+        && data.challengeTitle is string
+        && data.challengeTitle.size() <= 140
+        && data.challengeQuestionIds is list
+        && data.challengeQuestionIds.size() <= 10
+        && (data.challengeQuestionIds.size() == 0 || (data.challengeQuestionIds[0] is string && data.challengeQuestionIds[0].size() <= 128))
+        && data.challengeDurationMinutes is int
+        && data.challengeDurationMinutes >= 3
+        && data.challengeDurationMinutes <= 30
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationSettings(data, docId) {
+      return data.keys().hasAll([
+          'id', 'dailyQuestionEnabled', 'dailyChallengeEnabled',
+          'dailyChallengeCount', 'dailyChallengeMinutes', 'reminderEnabled',
+          'reminderHourGmt', 'dailyDispatchHourGmt', 'reminderInactivityDays',
+          'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'dailyQuestionEnabled', 'dailyChallengeEnabled',
+          'dailyChallengeCount', 'dailyChallengeMinutes', 'reminderEnabled',
+          'reminderHourGmt', 'dailyDispatchHourGmt', 'reminderInactivityDays',
+          'updatedAtIso', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == docId
+        && isValidId(data.id)
+        && data.dailyQuestionEnabled is bool
+        && data.dailyChallengeEnabled is bool
+        && data.dailyChallengeCount is int
+        && data.dailyChallengeCount >= 5
+        && data.dailyChallengeCount <= 10
+        && data.dailyChallengeMinutes is int
+        && data.dailyChallengeMinutes >= 3
+        && data.dailyChallengeMinutes <= 30
+        && data.reminderEnabled is bool
+        && data.reminderHourGmt is int
+        && data.reminderHourGmt >= 0
+        && data.reminderHourGmt <= 23
+        && data.dailyDispatchHourGmt is int
+        && data.dailyDispatchHourGmt >= 0
+        && data.dailyDispatchHourGmt <= 23
+        && data.reminderInactivityDays is int
+        && data.reminderInactivityDays >= 1
+        && data.reminderInactivityDays <= 14
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPushSubscription(data, subId) {
+      return data.keys().hasAll([
+          'id', 'endpoint', 'p256dh', 'auth', 'topics',
+          'reminderHourGmt', 'candidateLabel', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'endpoint', 'p256dh', 'auth', 'topics',
+          'reminderHourGmt', 'candidateLabel', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == subId
+        && isValidSubId(data.id)
+        && data.endpoint is string
+        && data.endpoint.size() >= 12
+        && data.endpoint.size() <= 600
+        && data.endpoint.matches('^https://.*')
+        && data.p256dh is string
+        && data.p256dh.size() >= 16
+        && data.p256dh.size() <= 240
+        && data.auth is string
+        && data.auth.size() >= 8
+        && data.auth.size() <= 120
+        && data.topics is list
+        && data.topics.size() <= 4
+        && (data.topics.size() == 0 || (data.topics[0] is string && data.topics[0] in ['question_du_jour', 'defi_quotidien', 'rappel', 'actualite']))
+        && data.reminderHourGmt is int
+        && data.reminderHourGmt >= 0
+        && data.reminderHourGmt <= 23
+        && data.candidateLabel is string
+        && data.candidateLabel.size() <= 80
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -732,6 +894,87 @@ service cloud.firestore {
           ]);
         allow delete: if isAdmin() && isValidId(moduleId) && isValidId(questionId);
       }
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId)
+        && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(notifId)
+        && isValidAppNotification(incoming(), notifId)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(notifId)
+        && isValidAppNotification(incoming(), notifId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAtIso == existing().createdAtIso
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'body', 'category', 'priority', 'status',
+          'targetView', 'sourceUrl', 'publishAtIso', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /daily_content/{dateKey} {
+      allow get: if isValidDateKey(dateKey);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidDateKey(dateKey)
+        && isValidDailyContent(incoming(), dateKey)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidDateKey(dateKey)
+        && isValidDailyContent(incoming(), dateKey)
+        && incoming().dateKey == existing().dateKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dailyQuestionId', 'dailyQuestionNote', 'challengeTitle',
+          'challengeQuestionIds', 'challengeDurationMinutes', 'updatedBy',
+          'updatedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidDateKey(dateKey);
+    }
+
+    match /notification_settings/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && isValidNotificationSettings(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && isValidNotificationSettings(incoming(), docId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dailyQuestionEnabled', 'dailyChallengeEnabled',
+          'dailyChallengeCount', 'dailyChallengeMinutes', 'reminderEnabled',
+          'reminderHourGmt', 'dailyDispatchHourGmt', 'reminderInactivityDays',
+          'updatedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /push_subscriptions/{subId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidSubId(subId)
+        && isValidPushSubscription(incoming(), subId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidSubId(subId)
+        && isValidPushSubscription(incoming(), subId)
+        && incoming().id == existing().id
+        && incoming().endpoint == existing().endpoint
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'p256dh', 'auth', 'topics', 'reminderHourGmt', 'candidateLabel',
+          'updatedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isAdmin();
     }
   }
 }

@@ -5,9 +5,12 @@ import { CadreAView } from './components/CadreAView';
 import { ChallengesView } from './components/ChallengesView';
 import { ConcoursAiView } from './components/ConcoursAiView';
 import { ConcoursBlancsView } from './components/ConcoursBlancsView';
+import { DailyWidget } from './components/DailyWidget';
 import { DashboardView } from './components/DashboardView';
 import { ExplorerView } from './components/ExplorerView';
+import { HelpGuideView } from './components/HelpGuideView';
 import { LoginView } from './components/LoginView';
+import { NotificationCenter } from './components/NotificationCenter';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { ReviewView } from './components/ReviewView';
 import { ScreenProtection } from './components/ScreenProtection';
@@ -34,10 +37,25 @@ import {
   type CloudChallenge,
 } from './services/cloudSync';
 import { verifyCloudLicense } from './services/saasService';
+import {
+  fetchDailyContentOverride,
+  fetchNotificationSettings,
+  fetchPublishedNotifications,
+  getCurrentBrowserPushSubscription,
+  loadDailyChallengeStatus,
+  loadDailyQuestionStatus,
+  loadReadNotificationIds,
+  loadUserNotificationPreferences,
+  saveDailyChallengeStatus,
+  saveDailyQuestionStatus,
+  saveReadNotificationIds,
+  saveUserNotificationPreferences,
+} from './services/notificationService';
 import type { AiQuestionContext } from './types/ai';
 import type {
   AppView,
   ExamAttempt,
+  OptionKey,
   Question,
   SubjectSlug,
   UserProgress,
@@ -50,6 +68,16 @@ import {
   type CadreAProgress,
   type CadreAQuestion,
 } from './types/cadreA';
+import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type AppNotification,
+  type DailyChallengeStatus,
+  type DailyContentOverride,
+  type DailyQuestionStatus,
+  type NotificationSettings,
+  type NotificationTargetView,
+  type UserNotificationPreferences,
+} from './types/notifications';
 import type { SubscriptionLicense } from './types/saas';
 import {
   allExams,
@@ -81,6 +109,12 @@ import {
   saveStoredSubscriberSession,
   type StoredSubscriberSession,
 } from './utils/saasAuth';
+import {
+  buildLocalSystemNotifications,
+  getDailyChallenge,
+  getDailyQuestion,
+  getTodayKeyGmt,
+} from './utils/dailyEngine';
 
 export default function App() {
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
@@ -105,7 +139,31 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminPreviewAccess, setAdminPreviewAccess] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [adminModalTab, setAdminModalTab] = useState<'saas' | 'cadre-a'>('saas');
+  const [adminModalTab, setAdminModalTab] = useState<
+    'saas' | 'cadre-a' | 'notifications'
+  >('saas');
+
+  // Notifications & Daily Content state (works for both SaaS codes and Google users)
+  const todayKey = useMemo(() => getTodayKeyGmt(), []);
+  const [notifCenterOpen, setNotifCenterOpen] = useState(false);
+  const [notifInitialTab, setNotifInitialTab] = useState<'all' | 'news' | 'prefs'>('all');
+  const [cloudNotifications, setCloudNotifications] = useState<AppNotification[]>([]);
+  const [notifSettings, setNotifSettings] = useState<NotificationSettings>(
+    DEFAULT_NOTIFICATION_SETTINGS
+  );
+  const [dailyOverride, setDailyOverride] = useState<DailyContentOverride | null>(null);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>(() =>
+    loadReadNotificationIds()
+  );
+  const [notifPrefs, setNotifPrefs] = useState<UserNotificationPreferences>(() =>
+    loadUserNotificationPreferences()
+  );
+  const [dailyQuestionStatus, setDailyQuestionStatus] =
+    useState<DailyQuestionStatus | null>(() => loadDailyQuestionStatus(todayKey));
+  const [dailyChallengeStatus, setDailyChallengeStatus] =
+    useState<DailyChallengeStatus | null>(() => loadDailyChallengeStatus(todayKey));
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const deepLinkHandledRef = useRef(false);
 
   // Module Cadre A (ASF & Inspecteur du Trésor) state — isolated from 3,100 QCM bank
   const [cadreAProgress, setCadreAProgress] = useState<CadreAProgress>(() =>
@@ -328,6 +386,174 @@ export default function App() {
     ).length;
   }, [progress.questionStats]);
 
+  const refreshNotificationsData = useCallback(async () => {
+    try {
+      const [items, sett, override] = await Promise.all([
+        fetchPublishedNotifications(),
+        fetchNotificationSettings(),
+        fetchDailyContentOverride(todayKey),
+      ]);
+      setCloudNotifications(items);
+      setNotifSettings(sett);
+      setDailyOverride(override);
+    } catch {
+      // Offline / transient network error: keep local daily engine active
+    }
+  }, [todayKey]);
+
+  useEffect(() => {
+    void refreshNotificationsData();
+    void getCurrentBrowserPushSubscription().then((sub) => {
+      setPushEnabled(Boolean(sub));
+    });
+  }, [refreshNotificationsData]);
+
+  const dailyQuestionData = useMemo(
+    () => getDailyQuestion(todayKey, dailyOverride),
+    [todayKey, dailyOverride]
+  );
+
+  const dailyChallengeData = useMemo(
+    () => getDailyChallenge(todayKey, notifSettings, dailyOverride),
+    [todayKey, notifSettings, dailyOverride]
+  );
+
+  const mergedNotifications = useMemo(() => {
+    const localItems = buildLocalSystemNotifications({
+      dateKey: todayKey,
+      progress,
+      settings: notifSettings,
+      dailyQuestionStatus,
+      dailyChallengeStatus,
+      inAppRemindersEnabled: notifPrefs.inAppRemindersEnabled,
+    });
+    return [...localItems, ...cloudNotifications].sort((a, b) =>
+      b.publishAtIso > a.publishAtIso ? 1 : -1
+    );
+  }, [
+    todayKey,
+    progress,
+    notifSettings,
+    dailyQuestionStatus,
+    dailyChallengeStatus,
+    notifPrefs.inAppRemindersEnabled,
+    cloudNotifications,
+  ]);
+
+  const unreadNotificationsCount = useMemo(() => {
+    const readSet = new Set(readNotifIds);
+    return mergedNotifications.filter((n) => !readSet.has(n.id)).length;
+  }, [mergedNotifications, readNotifIds]);
+
+  const handleMarkNotifRead = (id: string) => {
+    setReadNotifIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      saveReadNotificationIds(next);
+      return next;
+    });
+  };
+
+  const handleMarkAllNotifsRead = () => {
+    const allIds = Array.from(
+      new Set([...readNotifIds, ...mergedNotifications.map((n) => n.id)])
+    );
+    saveReadNotificationIds(allIds);
+    setReadNotifIds(allIds);
+  };
+
+  const handleUpdateNotifPrefs = (next: UserNotificationPreferences) => {
+    saveUserNotificationPreferences(next);
+    setNotifPrefs(next);
+  };
+
+  const handleOpenNotifications = (tab: 'all' | 'news' | 'prefs' = 'all') => {
+    setNotifInitialTab(tab);
+    setNotifCenterOpen(true);
+  };
+
+  const handleStartDailyChallenge = useCallback(() => {
+    if (dailyChallengeData.questions.length === 0) return;
+    setActiveSession({
+      id: `daily-challenge-${todayKey}-${Date.now()}`,
+      title: dailyChallengeData.title,
+      questions: dailyChallengeData.questions,
+      mode: 'exam',
+      sessionKind: 'daily_challenge',
+      examNumber: null,
+      durationSecondsLimit: dailyChallengeData.durationMinutes * 60,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [dailyChallengeData, todayKey]);
+
+  const handleOpenFullDailyQuestion = useCallback(() => {
+    if (!dailyQuestionData?.question) return;
+    setActiveSession({
+      id: `daily-q-${todayKey}-${Date.now()}`,
+      title: `Question du jour · ${todayKey}`,
+      questions: [dailyQuestionData.question],
+      mode: 'learning',
+      sessionKind: 'sprint',
+      examNumber: null,
+      durationSecondsLimit: null,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [dailyQuestionData, todayKey]);
+
+  const handleNotificationTarget = useCallback(
+    (target: NotificationTargetView) => {
+      switch (target) {
+        case 'daily-question':
+          handleOpenFullDailyQuestion();
+          return;
+        case 'daily-challenge':
+          handleStartDailyChallenge();
+          return;
+        case 'review':
+          setActiveSession(null);
+          setActiveView('review');
+          break;
+        case 'subjects':
+          setActiveSession(null);
+          setActiveView('subjects');
+          break;
+        case 'exams':
+          setActiveSession(null);
+          setActiveView('exams');
+          break;
+        case 'cadre-a':
+          setActiveSession(null);
+          setActiveView('cadre-a');
+          break;
+        default:
+          setActiveSession(null);
+          setActiveView('dashboard');
+          break;
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [handleOpenFullDailyQuestion, handleStartDailyChallenge]
+  );
+
+  const handleAnswerDailyQuestion = (
+    question: Question,
+    selected: OptionKey,
+    correct: boolean
+  ) => {
+    const status: DailyQuestionStatus = {
+      dateKey: todayKey,
+      questionId: question.id,
+      answered: true,
+      selectedOption: selected,
+      correct,
+    };
+    saveDailyQuestionStatus(status);
+    setDailyQuestionStatus(status);
+    handleRecordSingleOutcome(question.id, correct);
+  };
+
   const handleNavigate = (view: AppView) => {
     if (view !== 'session') {
       setActiveSession(null);
@@ -493,6 +719,17 @@ export default function App() {
 
   const handleCompleteSession = (attempt: ExamAttempt) => {
     const currentChallengeId = activeSession?.challengeId;
+    if (attempt.mode === 'daily_challenge') {
+      const status: DailyChallengeStatus = {
+        dateKey: todayKey,
+        completed: true,
+        scoreOutOf20: attempt.scoreOutOf20,
+        correctCount: attempt.correctCount,
+        totalQuestions: attempt.totalQuestions,
+      };
+      saveDailyChallengeStatus(status);
+      setDailyChallengeStatus(status);
+    }
     setProgress((prev) => {
       const next = recordExamResult(prev, attempt);
       if (user) {
@@ -618,7 +855,42 @@ export default function App() {
 
   const hasAppAccess = Boolean(saasSession) || (Boolean(adminToken) && adminPreviewAccess);
 
-  const openAdminConsole = (nextTab: 'saas' | 'cadre-a' = 'saas') => {
+  // Handle push notification deep links (?open=daily-question|daily-challenge|review|news|exams|cadre-a)
+  useEffect(() => {
+    if (!hasAppAccess || deepLinkHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const openParam = params.get('open');
+    if (!openParam) return;
+    deepLinkHandledRef.current = true;
+
+    if (openParam === 'daily-question') {
+      handleOpenFullDailyQuestion();
+    } else if (openParam === 'daily-challenge') {
+      handleStartDailyChallenge();
+    } else if (openParam === 'review') {
+      setActiveView('review');
+    } else if (openParam === 'exams') {
+      setActiveView('exams');
+    } else if (openParam === 'cadre-a') {
+      setActiveView('cadre-a');
+    } else if (openParam === 'subjects') {
+      setActiveView('subjects');
+    } else if (openParam === 'help') {
+      setActiveView('help');
+    } else if (openParam === 'news') {
+      setNotifInitialTab('news');
+      setNotifCenterOpen(true);
+    }
+    try {
+      window.history.replaceState({}, '', window.location.pathname);
+    } catch {
+      // Ignore history API error
+    }
+  }, [hasAppAccess, handleOpenFullDailyQuestion, handleStartDailyChallenge]);
+
+  const openAdminConsole = (
+    nextTab: 'saas' | 'cadre-a' | 'notifications' = 'saas'
+  ) => {
     setAdminModalTab(nextTab);
     setAdminModalOpen(true);
   };
@@ -630,6 +902,7 @@ export default function App() {
       hasAppAccess={hasAppAccess}
       initialTab={adminModalTab}
       onCadreABankChanged={() => void refreshCadreABank(true)}
+      onNotificationsChanged={() => void refreshNotificationsData()}
       onSetAdminToken={(nextToken) => {
         setAdminToken(nextToken);
         if (!nextToken) {
@@ -667,6 +940,8 @@ export default function App() {
           onQuickStart={handleStartSprint}
           onBrandTripleClick={() => openAdminConsole('saas')}
           reviewCount={reviewCount}
+          unreadNotifications={unreadNotificationsCount}
+          onOpenNotifications={() => handleOpenNotifications('all')}
         />
 
         <div className="flex-1">
@@ -896,9 +1171,39 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             />
+          ) : activeView === 'help' ? (
+            <HelpGuideView
+              totalQuestions={allQuestions.length}
+              totalExams={allExams.length}
+              onNavigate={handleNavigate}
+              onStartSprint={handleStartSprint}
+              onStartDailyChallenge={handleStartDailyChallenge}
+              onStartMistakesReview={handleStartMistakesReview}
+              onOpenNotifications={handleOpenNotifications}
+            />
           ) : (
             <DashboardView
               progress={progress}
+              dailySlot={
+                <DailyWidget
+                  dateKey={todayKey}
+                  dailyQuestion={dailyQuestionData?.question ?? null}
+                  dailyNote={dailyQuestionData?.note ?? ''}
+                  dailyQuestionStatus={dailyQuestionStatus}
+                  dailyChallengeTitle={dailyChallengeData.title}
+                  dailyChallengeCount={dailyChallengeData.questions.length}
+                  dailyChallengeMinutes={dailyChallengeData.durationMinutes}
+                  dailyChallengeStatus={dailyChallengeStatus}
+                  dailyQuestionEnabled={notifSettings.dailyQuestionEnabled}
+                  dailyChallengeEnabled={notifSettings.dailyChallengeEnabled}
+                  pushEnabled={pushEnabled}
+                  unreadCount={unreadNotificationsCount}
+                  onAnswerDailyQuestion={handleAnswerDailyQuestion}
+                  onStartDailyChallenge={handleStartDailyChallenge}
+                  onOpenNotifications={handleOpenNotifications}
+                  onOpenFullDailyQuestion={handleOpenFullDailyQuestion}
+                />
+              }
               onNavigate={handleNavigate}
               onSelectSubject={(slug) => {
                 setSelectedSubject(slug);
@@ -937,6 +1242,13 @@ export default function App() {
                   Mode Aperçu Administrateur
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => handleNavigate('help')}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Aide & Guide
+              </button>
               <PWAInstallButton variant="inline" />
               <button
                 type="button"
@@ -956,6 +1268,22 @@ export default function App() {
           isAdminModalOpen={adminModalOpen}
         />
       </div>
+      <NotificationCenter
+        isOpen={notifCenterOpen}
+        initialTab={notifInitialTab}
+        notifications={mergedNotifications}
+        readIds={readNotifIds}
+        prefs={notifPrefs}
+        candidateLabel={
+          saasSession?.license.candidateName || user?.displayName || ''
+        }
+        onMarkRead={handleMarkNotifRead}
+        onMarkAllRead={handleMarkAllNotifsRead}
+        onUpdatePrefs={handleUpdateNotifPrefs}
+        onPushStateChanged={setPushEnabled}
+        onOpenTarget={handleNotificationTarget}
+        onClose={() => setNotifCenterOpen(false)}
+      />
       {adminModal}
     </>
   );

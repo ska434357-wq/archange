@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Bell, HelpCircle, Menu, X } from 'lucide-react';
 import type { AppView } from '../types/bank';
 import { useTripleClick } from '../utils/saasAuth';
 
@@ -9,6 +9,8 @@ interface TopBarProps {
   onQuickStart: () => void;
   onBrandTripleClick?: () => void;
   reviewCount: number;
+  unreadNotifications?: number;
+  onOpenNotifications?: () => void;
 }
 
 export function TopBar({
@@ -16,7 +18,8 @@ export function TopBar({
   onNavigate,
   onQuickStart,
   onBrandTripleClick,
-  reviewCount,
+  unreadNotifications = 0,
+  onOpenNotifications,
 }: TopBarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -82,8 +85,42 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: 1 Primary CTA + Mobile Toggle */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Help + Notification Bell + 1 Primary CTA + Mobile Toggle */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleSelect('help')}
+            aria-label="Aide et guide d'utilisation"
+            title="Aide & Guide d'utilisation"
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 ${
+              activeView === 'help'
+                ? 'border-sky-300 bg-sky-50 text-sky-800'
+                : 'border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <HelpCircle className="h-[18px] w-[18px]" />
+          </button>
+
+          {onOpenNotifications && (
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              aria-label={
+                unreadNotifications > 0
+                  ? `Ouvrir les notifications (${unreadNotifications} non lues)`
+                  : 'Ouvrir les notifications'
+              }
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+            >
+              <Bell className="h-[18px] w-[18px]" />
+              {unreadNotifications > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-sky-700 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onQuickStart}
@@ -124,6 +161,17 @@ export function TopBar({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => handleSelect('help')}
+              className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
+                activeView === 'help'
+                  ? 'bg-sky-50 text-sky-800 font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span>Aide & Guide d'utilisation</span>
+            </button>
             <button
               type="button"
               onClick={() => {

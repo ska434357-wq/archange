@@ -1,4 +1,5 @@
-import { ArrowRight, BookOpen, Clock, RotateCcw, Search } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ArrowRight, BookOpen, Clock, HelpCircle, RotateCcw, Search } from 'lucide-react';
 import { SUBJECTS } from '../data/subjects';
 import type { AppView, ExamAttempt, SubjectSlug, UserProgress } from '../types/bank';
 import {
@@ -12,6 +13,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface DashboardViewProps {
   progress: UserProgress;
+  dailySlot?: ReactNode;
   onNavigate: (view: AppView) => void;
   onSelectSubject: (slug: SubjectSlug) => void;
   onStartSprint: () => void;
@@ -22,6 +24,7 @@ interface DashboardViewProps {
 
 export function DashboardView({
   progress,
+  dailySlot,
   onNavigate,
   onSelectSubject,
   onStartSprint,
@@ -159,10 +162,31 @@ export function DashboardView({
                 </div>
                 <ArrowRight className="h-4 w-4 text-slate-400" />
               </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('help')}
+                className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/40"
+              >
+                <div className="flex items-center gap-3">
+                  <HelpCircle className="h-4 w-4 text-sky-700 shrink-0" />
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      Guide d’utilisation
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Astuces, méthode & mode hors-ligne
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-slate-400" />
+              </button>
             </div>
           </div>
         </div>
       </section>
+
+      {dailySlot}
 
       {/* New Module Spotlight: Concours Professionnels – Cadre A */}
       <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-5 sm:flex-row sm:items-center">

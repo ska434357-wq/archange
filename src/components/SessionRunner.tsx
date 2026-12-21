@@ -45,6 +45,7 @@ export interface ActiveSessionConfig {
     | 'rattrapage'
     | 'sprint'
     | 'defi'
+    | 'daily_challenge'
     | 'cadre_a_training'
     | 'cadre_a_exam';
   examNumber: number | null;

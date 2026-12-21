@@ -59,6 +59,7 @@ export interface ExamAttempt {
     | 'rattrapage'
     | 'sprint'
     | 'defi'
+    | 'daily_challenge'
     | 'cadre_a_training'
     | 'cadre_a_exam';
   examNumber: number | null;
@@ -104,4 +105,5 @@ export type AppView =
   | 'ai'
   | 'explorer'
   | 'review'
+  | 'help'
   | 'session';

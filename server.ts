@@ -10,6 +10,21 @@ import {
   validateAiChatPayload,
   type AiGatewayDeps,
 } from './lib/aiGateway.ts';
+import {
+  buildPushStatus,
+  hashEndpointId,
+  listPushSubscriptions,
+  removePushSubscriptionById,
+  runScheduledDispatch,
+  savePushSubscription,
+  sendPushBatch,
+  validateBroadcastPayload,
+  validatePushSubscriptionInput,
+  verifyAdminCaller,
+  verifyCronOrAdmin,
+  type PushAuthDeps,
+  type StoredPushSubscription,
+} from './lib/pushService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -661,6 +676,146 @@ async function startServer() {
       } else {
         res.end();
       }
+    }
+  });
+
+  // --- Notifications & Web Push ---
+  const pushAuthDeps: PushAuthDeps = {
+    verifyLocalAdminBearer: (token: string) => {
+      const payload = verifyToken(token);
+      return Boolean(payload && payload.role === 'admin');
+    },
+  };
+
+  app.get('/api/notifications/status', async (req: Request, res: Response) => {
+    try {
+      const status = await buildPushStatus(req.headers.authorization, pushAuthDeps);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(status);
+    } catch (err) {
+      console.error('Push status error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Impossible de vérifier le statut push.' });
+    }
+  });
+
+  app.post('/api/notifications/subscribe', async (req: Request, res: Response) => {
+    try {
+      const parsed = validatePushSubscriptionInput(req.body);
+      if (parsed.ok === false) {
+        res.status(400).json({ error: parsed.error });
+        return;
+      }
+      await savePushSubscription(parsed.data);
+      res.json({ ok: true, id: parsed.data.id });
+    } catch (err) {
+      console.error('Push subscribe error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Impossible de sauvegarder l’abonnement push.' });
+    }
+  });
+
+  app.delete('/api/notifications/subscribe', async (req: Request, res: Response) => {
+    try {
+      const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+      if (!endpoint.startsWith('https://')) {
+        res.status(400).json({ error: 'Endpoint invalide.' });
+        return;
+      }
+      const removed = await removePushSubscriptionById(hashEndpointId(endpoint));
+      res.json({ ok: true, removed });
+    } catch (err) {
+      console.error('Push unsubscribe error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Impossible de supprimer l’abonnement push.' });
+    }
+  });
+
+  app.post('/api/notifications/send', async (req: Request, res: Response) => {
+    try {
+      const isAdmin = await verifyAdminCaller(req.headers.authorization, pushAuthDeps);
+      if (!isAdmin) {
+        res.status(401).json({ error: 'Authentification administrateur requise.' });
+        return;
+      }
+      const parsedPayload = validateBroadcastPayload(req.body);
+      if (parsedPayload.ok === false) {
+        res.status(400).json({ error: parsedPayload.error });
+        return;
+      }
+
+      const targetsById = new Map<string, StoredPushSubscription>();
+      if (req.body?.targetSubscription) {
+        const single = validatePushSubscriptionInput(req.body.targetSubscription);
+        if (single.ok === false) {
+          res.status(400).json({ error: single.error });
+          return;
+        }
+        targetsById.set(single.data.id, single.data);
+      } else {
+        const stored = await listPushSubscriptions();
+        for (const s of stored) targetsById.set(s.id, s);
+        if (Array.isArray(req.body?.subscriptions)) {
+          for (const item of req.body.subscriptions.slice(0, 500)) {
+            const valid = validatePushSubscriptionInput(item);
+            if (valid.ok && !targetsById.has(valid.data.id)) {
+              targetsById.set(valid.data.id, valid.data);
+            }
+          }
+        }
+      }
+
+      const category = parsedPayload.data.category || 'actualite';
+      const filterByTopic = !req.body?.targetSubscription && req.body?.ignoreTopics !== true;
+      const targets = Array.from(targetsById.values()).filter((sub) =>
+        filterByTopic ? sub.topics.includes(category) : true
+      );
+
+      if (targets.length === 0) {
+        res.json({
+          ok: true,
+          sent: 0,
+          failed: 0,
+          pruned: 0,
+          targeted: 0,
+          message: 'Aucun appareil abonné pour cette catégorie.',
+        });
+        return;
+      }
+
+      const result = await sendPushBatch(targets, parsedPayload.data);
+      if (result.error) {
+        res.status(503).json({ error: result.error, sent: 0, failed: 0, pruned: 0 });
+        return;
+      }
+      res.json({ ok: true, targeted: targets.length, ...result });
+    } catch (err) {
+      console.error('Push send error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Erreur interne lors de l’envoi push.' });
+    }
+  });
+
+  app.all('/api/notifications/dispatch', async (req: Request, res: Response) => {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      res.status(405).json({ error: 'Méthode non autorisée.' });
+      return;
+    }
+    try {
+      const caller = await verifyCronOrAdmin(req.headers.authorization, pushAuthDeps);
+      if (!caller) {
+        res.status(401).json({ error: 'Secret Cron ou session administrateur requis.' });
+        return;
+      }
+      const rawMode = String(req.query.mode || 'auto');
+      const mode =
+        rawMode === 'question_du_jour' ||
+        rawMode === 'defi_quotidien' ||
+        rawMode === 'rappel'
+          ? rawMode
+          : 'auto';
+      const result = await runScheduledDispatch({ mode });
+      res.json({ ok: result.vapidConfigured, trigger: caller, ...result });
+    } catch (err) {
+      console.error('Push dispatch error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Erreur lors de la diffusion automatique.' });
     }
   });
 

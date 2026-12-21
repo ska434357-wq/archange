@@ -672,6 +672,254 @@
         "dateIso",
         "createdAt"
       ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Official concours news, daily announcements, or editorial alerts managed by the admin and shown to all candidates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["question_du_jour", "defi_quotidien", "rappel", "actualite"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "important", "urgent"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "scheduled", "draft", "archived"]
+        },
+        "targetView": {
+          "type": "string",
+          "enum": ["dashboard", "daily-question", "daily-challenge", "review", "subjects", "exams", "cadre-a"]
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "publishAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "body",
+        "category",
+        "priority",
+        "status",
+        "targetView",
+        "sourceUrl",
+        "publishAtIso",
+        "createdBy",
+        "createdAtIso",
+        "updatedAt"
+      ]
+    },
+    "DailyContent": {
+      "title": "DailyContent",
+      "description": "Optional admin-curated override for the Question du jour and Défi quotidien on a given YYYY-MM-DD date key (Africa/Ouagadougou GMT+0).",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "dailyQuestionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "dailyQuestionNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "challengeTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "challengeQuestionIds": {
+          "type": "array",
+          "description": "5 to 10 question IDs when manually curated."
+        },
+        "challengeDurationMinutes": {
+          "type": "integer"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dateKey",
+        "dailyQuestionId",
+        "dailyQuestionNote",
+        "challengeTitle",
+        "challengeQuestionIds",
+        "challengeDurationMinutes",
+        "updatedBy",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "NotificationSettings": {
+      "title": "NotificationSettings",
+      "description": "Global automation defaults configured by the administrator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dailyQuestionEnabled": {
+          "type": "boolean"
+        },
+        "dailyChallengeEnabled": {
+          "type": "boolean"
+        },
+        "dailyChallengeCount": {
+          "type": "integer"
+        },
+        "dailyChallengeMinutes": {
+          "type": "integer"
+        },
+        "reminderEnabled": {
+          "type": "boolean"
+        },
+        "reminderHourGmt": {
+          "type": "integer"
+        },
+        "dailyDispatchHourGmt": {
+          "type": "integer"
+        },
+        "reminderInactivityDays": {
+          "type": "integer"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dailyQuestionEnabled",
+        "dailyChallengeEnabled",
+        "dailyChallengeCount",
+        "dailyChallengeMinutes",
+        "reminderEnabled",
+        "reminderHourGmt",
+        "dailyDispatchHourGmt",
+        "reminderInactivityDays",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Web Push endpoint mirror stored under a SHA-256 endpoint hash; listable only by admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "endpoint": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 600
+        },
+        "p256dh": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 240
+        },
+        "auth": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 120
+        },
+        "topics": {
+          "type": "array"
+        },
+        "reminderHourGmt": {
+          "type": "integer"
+        },
+        "candidateLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "endpoint",
+        "p256dh",
+        "auth",
+        "topics",
+        "reminderHourGmt",
+        "candidateLabel",
+        "updatedAtIso",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -722,6 +970,22 @@
     "/users/{userId}/cadre_a_attempts/{attemptId}": {
       "schema": { "$ref": "#/entities/CadreAUserAttempt" },
       "description": "Private candidate history of Cadre A training and 2-hour mock exam attempts."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Official concours news and announcements. Published items readable by candidates; full CRUD by admin only."
+    },
+    "/daily_content/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyContent" },
+      "description": "Optional admin-curated override for the Question du jour and Défi quotidien keyed by YYYY-MM-DD."
+    },
+    "/notification_settings/{docId}": {
+      "schema": { "$ref": "#/entities/NotificationSettings" },
+      "description": "Global notification schedule and defaults. Readable by candidates; writable only by admin."
+    },
+    "/push_subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Web Push endpoint mirror keyed by SHA-256 endpoint hash. Listable/readable/deletable only by admin; create/update restricted to matching endpoint."
     }
   }
 }

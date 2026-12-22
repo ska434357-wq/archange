@@ -47,7 +47,9 @@ export interface ActiveSessionConfig {
     | 'defi'
     | 'daily_challenge'
     | 'cadre_a_training'
-    | 'cadre_a_exam';
+    | 'cadre_a_exam'
+    | 'cg_training'
+    | 'cg_exam';
   examNumber: number | null;
   challengeId?: string;
   durationSecondsLimit: number | null;

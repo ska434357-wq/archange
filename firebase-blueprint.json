@@ -920,6 +920,33 @@
         "updatedAtIso",
         "updatedAt"
       ]
+    },
+    "CgPublicationConfig": {
+      "title": "CgPublicationConfig",
+      "description": "Single-document publication manifest storing unpublished Culture Générale QCM IDs for zero-overhead admin filtering.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unpublishedIds": {
+          "type": "array",
+          "description": "Bounded list of unpublished Culture Générale QCM IDs (max 1200)."
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "unpublishedIds", "updatedAtIso", "updatedAt"]
     }
   },
   "firestore": {
@@ -986,6 +1013,10 @@
     "/push_subscriptions/{subId}": {
       "schema": { "$ref": "#/entities/PushSubscription" },
       "description": "Web Push endpoint mirror keyed by SHA-256 endpoint hash. Listable/readable/deletable only by admin; create/update restricted to matching endpoint."
+    },
+    "/cg_config/{docId}": {
+      "schema": { "$ref": "#/entities/CgPublicationConfig" },
+      "description": "Single-document publication manifest for the Culture Générale 1000 QCM module. Readable by candidates; writable only by admin."
     }
   }
 }

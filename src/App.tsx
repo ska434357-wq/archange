@@ -5,6 +5,7 @@ import { CadreAView } from './components/CadreAView';
 import { ChallengesView } from './components/ChallengesView';
 import { ConcoursAiView } from './components/ConcoursAiView';
 import { ConcoursBlancsView } from './components/ConcoursBlancsView';
+import { CultureGeneraleView } from './components/CultureGeneraleView';
 import { DailyWidget } from './components/DailyWidget';
 import { DashboardView } from './components/DashboardView';
 import { ExplorerView } from './components/ExplorerView';
@@ -22,6 +23,8 @@ import { StudyHubView } from './components/StudyHubView';
 import { SubjectsView } from './components/SubjectsView';
 import { TopBar } from './components/TopBar';
 import { CADRE_A_SUBJECT_MAP } from './data/cadreASubjects';
+import { ALL_CG_QUESTIONS, CG_QUESTION_BY_ID } from './data/cultureGenerale';
+import { CG_SESSION_SUBJECT_MAP } from './data/cultureGeneraleSubjects';
 import { auth, signInWithGoogle, signOutUser } from './firebase';
 import {
   loadPublishedCadreABank,
@@ -90,6 +93,11 @@ import {
   saveProgress,
   toggleBookmarkInProgress,
 } from './utils/bankStore';
+import type {
+  CgAttempt,
+  CgProgress,
+  CgQuestion,
+} from './types/cultureGenerale';
 import {
   loadCadreAProgress,
   recordCadreAAttempt,
@@ -100,6 +108,16 @@ import {
   toSessionQuestion,
   toggleCadreABookmark,
 } from './utils/cadreAStore';
+import {
+  fetchCgUnpublishedIds,
+  loadCachedCgUnpublishedIds,
+  loadCgProgress,
+  recordCgAttempt,
+  recordCgOutcome,
+  toCgAnswers,
+  toCgSessionQuestion,
+  toggleCgBookmark,
+} from './utils/cultureGeneraleStore';
 import {
   clearStoredSubscriberSession,
   formatPlanLabel,
@@ -140,7 +158,7 @@ export default function App() {
   const [adminPreviewAccess, setAdminPreviewAccess] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminModalTab, setAdminModalTab] = useState<
-    'saas' | 'cadre-a' | 'notifications'
+    'saas' | 'cadre-a' | 'notifications' | 'culture-generale'
   >('saas');
 
   // Notifications & Daily Content state (works for both SaaS codes and Google users)
@@ -178,6 +196,12 @@ export default function App() {
   const [cadreAFromCache, setCadreAFromCache] = useState(false);
   const [cadreASourceMode, setCadreASourceMode] = useState<'cloud' | 'bundled'>('cloud');
   const [cadreALoadedOnce, setCadreALoadedOnce] = useState(false);
+
+  // Module Culture Générale (1 000 QCM · 10 catégories) — isolated progress & single-read publication manifest
+  const [cgProgress, setCgProgress] = useState<CgProgress>(() => loadCgProgress());
+  const [cgUnpublishedIds, setCgUnpublishedIds] = useState<string[]>(() =>
+    loadCachedCgUnpublishedIds()
+  );
 
   // Firebase Auth & Cloud Sync state
   const [user, setUser] = useState<User | null>(null);
@@ -348,6 +372,22 @@ export default function App() {
       void refreshCadreABank(false);
     }
   }, [activeView, cadreALoadedOnce, cadreALoading, refreshCadreABank]);
+
+  // Single-read sync of Culture Générale publication manifest (1 read cached in localStorage)
+  useEffect(() => {
+    let cancelled = false;
+    void fetchCgUnpublishedIds().then((ids) => {
+      if (!cancelled) setCgUnpublishedIds(ids);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const publishedCgQuestions = useMemo(() => {
+    const blocked = new Set(cgUnpublishedIds);
+    return ALL_CG_QUESTIONS.filter((q) => !blocked.has(q.id));
+  }, [cgUnpublishedIds]);
 
   const scheduleCadreACloudSync = useCallback(
     (nextState: CadreAProgress) => {
@@ -849,13 +889,78 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleStartCgTraining = (title: string, qs: CgQuestion[]) => {
+    if (qs.length === 0) return;
+    setActiveSession({
+      id: `cg-train-${Date.now()}`,
+      title,
+      questions: qs.map((q, idx) => toCgSessionQuestion(q, idx + 1)),
+      mode: 'learning',
+      sessionKind: 'cg_training',
+      examNumber: null,
+      durationSecondsLimit: null,
+      subjectMetaMap: CG_SESSION_SUBJECT_MAP,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartCgTimedExam = (
+    title: string,
+    qs: CgQuestion[],
+    durationMinutes: number
+  ) => {
+    if (qs.length === 0) return;
+    setActiveSession({
+      id: `cg-exam-${Date.now()}`,
+      title,
+      questions: qs.map((q, idx) => toCgSessionQuestion(q, idx + 1)),
+      mode: 'exam',
+      sessionKind: 'cg_exam',
+      examNumber: null,
+      durationSecondsLimit: durationMinutes * 60,
+      subjectMetaMap: CG_SESSION_SUBJECT_MAP,
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleReviewCgAttempt = (attempt: CgAttempt) => {
+    const qs = attempt.questionIds
+      .map((id) => CG_QUESTION_BY_ID[id])
+      .filter((q): q is CgQuestion => Boolean(q))
+      .map((q, idx) => toCgSessionQuestion(q, idx + 1));
+    if (qs.length === 0) return;
+    setActiveSession({
+      id: attempt.id,
+      title: attempt.title,
+      questions: qs,
+      mode: 'exam',
+      sessionKind: attempt.mode,
+      examNumber: null,
+      durationSecondsLimit: null,
+      subjectMetaMap: CG_SESSION_SUBJECT_MAP,
+      viewOnlyCorrige: true,
+      existingAttempt: {
+        ...attempt,
+        examNumber: null,
+      },
+    });
+    setActiveView('session');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const isActiveCadreASession =
     activeSession?.sessionKind === 'cadre_a_training' ||
     activeSession?.sessionKind === 'cadre_a_exam';
 
+  const isActiveCgSession =
+    activeSession?.sessionKind === 'cg_training' ||
+    activeSession?.sessionKind === 'cg_exam';
+
   const hasAppAccess = Boolean(saasSession) || (Boolean(adminToken) && adminPreviewAccess);
 
-  // Handle push notification deep links (?open=daily-question|daily-challenge|review|news|exams|cadre-a)
+  // Handle push notification deep links (?open=daily-question|daily-challenge|review|news|exams|cadre-a|culture-generale)
   useEffect(() => {
     if (!hasAppAccess || deepLinkHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -873,6 +978,8 @@ export default function App() {
       setActiveView('exams');
     } else if (openParam === 'cadre-a') {
       setActiveView('cadre-a');
+    } else if (openParam === 'culture-generale') {
+      setActiveView('culture-generale');
     } else if (openParam === 'subjects') {
       setActiveView('subjects');
     } else if (openParam === 'help') {
@@ -889,7 +996,7 @@ export default function App() {
   }, [hasAppAccess, handleOpenFullDailyQuestion, handleStartDailyChallenge]);
 
   const openAdminConsole = (
-    nextTab: 'saas' | 'cadre-a' | 'notifications' = 'saas'
+    nextTab: 'saas' | 'cadre-a' | 'notifications' | 'culture-generale' = 'saas'
   ) => {
     setAdminModalTab(nextTab);
     setAdminModalOpen(true);
@@ -901,6 +1008,8 @@ export default function App() {
       adminToken={adminToken}
       hasAppAccess={hasAppAccess}
       initialTab={adminModalTab}
+      cgUnpublishedIds={cgUnpublishedIds}
+      onCgPublicationChanged={(nextIds) => setCgUnpublishedIds(nextIds)}
       onCadreABankChanged={() => void refreshCadreABank(true)}
       onNotificationsChanged={() => void refreshNotificationsData()}
       onSetAdminToken={(nextToken) => {
@@ -951,7 +1060,11 @@ export default function App() {
               config={activeSession}
               progress={progress}
               bookmarksOverride={
-                isActiveCadreASession ? cadreAProgress.bookmarks : undefined
+                isActiveCadreASession
+                  ? cadreAProgress.bookmarks
+                  : isActiveCgSession
+                    ? cgProgress.bookmarks
+                    : undefined
               }
               onRecordSingleOutcome={(qId, ok) => {
                 if (isActiveCadreASession) {
@@ -960,6 +1073,8 @@ export default function App() {
                     scheduleCadreACloudSync(next);
                     return next;
                   });
+                } else if (isActiveCgSession) {
+                  setCgProgress((prev) => recordCgOutcome(prev, qId, ok));
                 } else {
                   handleRecordSingleOutcome(qId, ok);
                 }
@@ -993,6 +1108,25 @@ export default function App() {
                     }
                     return next;
                   });
+                } else if (
+                  attempt.mode === 'cg_training' ||
+                  attempt.mode === 'cg_exam'
+                ) {
+                  const cgAttempt: CgAttempt = {
+                    id: attempt.id,
+                    mode: attempt.mode,
+                    title: attempt.title,
+                    dateIso: attempt.dateIso,
+                    totalQuestions: attempt.totalQuestions,
+                    correctCount: attempt.correctCount,
+                    scoreOutOf20: attempt.scoreOutOf20,
+                    durationSeconds: attempt.durationSeconds,
+                    answers: toCgAnswers(attempt.answers),
+                    questionIds: attempt.questionIds,
+                  };
+                  setCgProgress((prev) =>
+                    recordCgAttempt(prev, cgAttempt, CG_QUESTION_BY_ID)
+                  );
                 } else {
                   handleCompleteSession(attempt);
                 }
@@ -1021,6 +1155,8 @@ export default function App() {
                     scheduleCadreACloudSync(next);
                     return next;
                   });
+                } else if (isActiveCgSession) {
+                  setCgProgress((prev) => toggleCgBookmark(prev, qId));
                 } else {
                   handleToggleBookmark(qId);
                 }
@@ -1036,15 +1172,18 @@ export default function App() {
                   activeSession.sessionKind === 'cadre_a_training' ||
                   activeSession.sessionKind === 'cadre_a_exam'
                     ? 'cadre-a'
-                    : activeSession.sessionKind === 'defi'
-                      ? 'challenges'
-                      : activeSession.sessionKind === 'concours_blanc'
-                        ? 'exams'
-                        : activeSession.sessionKind === 'thematique'
-                          ? 'subjects'
-                          : activeSession.sessionKind === 'rattrapage'
-                            ? 'review'
-                            : 'dashboard';
+                    : activeSession.sessionKind === 'cg_training' ||
+                        activeSession.sessionKind === 'cg_exam'
+                      ? 'culture-generale'
+                      : activeSession.sessionKind === 'defi'
+                        ? 'challenges'
+                        : activeSession.sessionKind === 'concours_blanc'
+                          ? 'exams'
+                          : activeSession.sessionKind === 'thematique'
+                            ? 'subjects'
+                            : activeSession.sessionKind === 'rattrapage'
+                              ? 'review'
+                              : 'dashboard';
                 setActiveSession(null);
                 setActiveView(target);
               }}
@@ -1114,6 +1253,19 @@ export default function App() {
                 });
               }}
               onOpenAdmin={() => openAdminConsole('cadre-a')}
+            />
+          ) : activeView === 'culture-generale' ? (
+            <CultureGeneraleView
+              questions={publishedCgQuestions}
+              totalBankCount={ALL_CG_QUESTIONS.length}
+              progress={cgProgress}
+              onStartTraining={handleStartCgTraining}
+              onStartTimedExam={handleStartCgTimedExam}
+              onReviewAttempt={handleReviewCgAttempt}
+              onToggleBookmark={(qId) =>
+                setCgProgress((prev) => toggleCgBookmark(prev, qId))
+              }
+              onOpenAdmin={() => openAdminConsole('culture-generale')}
             />
           ) : activeView === 'challenges' ? (
             <ChallengesView

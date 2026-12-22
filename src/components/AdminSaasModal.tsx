@@ -39,13 +39,16 @@ import type {
 } from '../types/saas';
 import { formatPlanLabel, formatSaasDate } from '../utils/saasAuth';
 import { AdminCadreAPanel } from './AdminCadreAPanel';
+import { AdminCultureGeneralePanel } from './AdminCultureGeneralePanel';
 import { AdminNotificationsPanel } from './AdminNotificationsPanel';
 
 interface AdminSaasModalProps {
   isOpen: boolean;
   adminToken: string | null;
   hasAppAccess: boolean;
-  initialTab?: 'saas' | 'cadre-a' | 'notifications';
+  initialTab?: 'saas' | 'cadre-a' | 'notifications' | 'culture-generale';
+  cgUnpublishedIds?: string[];
+  onCgPublicationChanged?: (nextUnpublishedIds: string[]) => void;
   onCadreABankChanged?: () => void;
   onNotificationsChanged?: () => void;
   onSetAdminToken: (token: string | null) => void;
@@ -71,13 +74,17 @@ export function AdminSaasModal({
   adminToken,
   hasAppAccess,
   initialTab = 'saas',
+  cgUnpublishedIds = [],
+  onCgPublicationChanged,
   onCadreABankChanged,
   onNotificationsChanged,
   onSetAdminToken,
   onEnterAsAdmin,
   onClose,
 }: AdminSaasModalProps) {
-  const [adminTab, setAdminTab] = useState<'saas' | 'cadre-a' | 'notifications'>(initialTab);
+  const [adminTab, setAdminTab] = useState<
+    'saas' | 'cadre-a' | 'notifications' | 'culture-generale'
+  >(initialTab);
   const [fbUser, setFbUser] = useState<User | null>(() => auth.currentUser);
   const [apiAvailable, setApiAvailable] = useState<boolean>(false);
   const [apiNeedsSetup, setApiNeedsSetup] = useState<boolean>(false);
@@ -116,6 +123,12 @@ export function AdminSaasModal({
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setAdminTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   const isCloudAdmin = Boolean(
     fbUser &&
@@ -758,6 +771,17 @@ export function AdminSaasModal({
             >
               Notifications & Actualités
             </button>
+            <button
+              type="button"
+              onClick={() => setAdminTab('culture-generale')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                adminTab === 'culture-generale'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+              }`}
+            >
+              Culture Générale (1 000 QCM)
+            </button>
           </div>
 
           {/* Scrollable Body */}
@@ -772,6 +796,12 @@ export function AdminSaasModal({
                 adminToken={adminToken}
                 isCloudAdmin={isCloudAdmin}
                 onDataChanged={() => onNotificationsChanged?.()}
+              />
+            ) : adminTab === 'culture-generale' ? (
+              <AdminCultureGeneralePanel
+                isCloudAdmin={isCloudAdmin}
+                unpublishedIds={cgUnpublishedIds}
+                onPublicationChanged={(nextIds) => onCgPublicationChanged?.(nextIds)}
               />
             ) : (
               <>

@@ -61,7 +61,9 @@ export interface ExamAttempt {
     | 'defi'
     | 'daily_challenge'
     | 'cadre_a_training'
-    | 'cadre_a_exam';
+    | 'cadre_a_exam'
+    | 'cg_training'
+    | 'cg_exam';
   examNumber: number | null;
   title: string;
   dateIso: string;
@@ -101,6 +103,7 @@ export type AppView =
   | 'study'
   | 'exams'
   | 'cadre-a'
+  | 'culture-generale'
   | 'challenges'
   | 'ai'
   | 'explorer'

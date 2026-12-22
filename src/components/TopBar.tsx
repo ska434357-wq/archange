@@ -26,6 +26,7 @@ export function TopBar({
   const navItems: { id: AppView; label: string }[] = [
     { id: 'dashboard', label: 'Tableau de bord' },
     { id: 'subjects', label: 'Matières' },
+    { id: 'culture-generale', label: 'Culture G.' },
     { id: 'cadre-a', label: 'Cadre A' },
     { id: 'study', label: 'Fiches & Flash' },
     { id: 'exams', label: 'Concours Blancs' },

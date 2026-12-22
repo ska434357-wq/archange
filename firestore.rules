@@ -628,6 +628,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCgPublicationConfig(data, docId) {
+      return data.keys().hasAll(['id', 'unpublishedIds', 'updatedAtIso', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'unpublishedIds', 'updatedAtIso', 'updatedAt'])
+        && data.id is string
+        && data.id == docId
+        && isValidId(data.id)
+        && data.unpublishedIds is list
+        && data.unpublishedIds.size() <= 1200
+        && (data.unpublishedIds.size() == 0 || (data.unpublishedIds[0] is string && data.unpublishedIds[0].size() <= 64))
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -975,6 +990,24 @@ service cloud.firestore {
           'updatedAtIso', 'updatedAt'
         ]);
       allow delete: if isAdmin();
+    }
+
+    match /cg_config/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && isValidCgPublicationConfig(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && isValidCgPublicationConfig(incoming(), docId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'unpublishedIds', 'updatedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(docId);
     }
   }
 }

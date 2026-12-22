@@ -13,7 +13,6 @@ import {
   Play,
   RotateCcw,
   Search,
-  Settings,
   Shuffle,
 } from 'lucide-react';
 import { CG_CATEGORIES, CG_CATEGORY_MAP } from '../data/cultureGeneraleSubjects';
@@ -43,7 +42,6 @@ interface CultureGeneraleViewProps {
   ) => void;
   onReviewAttempt: (attempt: CgAttempt) => void;
   onToggleBookmark: (questionId: string) => void;
-  onOpenAdmin: () => void;
 }
 
 const EXPLORER_PAGE_SIZE = 20;
@@ -65,7 +63,6 @@ export function CultureGeneraleView({
   onStartTimedExam,
   onReviewAttempt,
   onToggleBookmark,
-  onOpenAdmin,
 }: CultureGeneraleViewProps) {
   const [tab, setTab] = useState<CgTab>('overview');
 
@@ -283,15 +280,6 @@ export function CultureGeneraleView({
                 <span>Reprendre {missedQuestions.length} erreur(s)</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              title="Administration & publication"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Settings className="h-4 w-4" />
-              <span>Administration</span>
-            </button>
           </div>
         </div>
 

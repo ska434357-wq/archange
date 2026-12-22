@@ -1265,7 +1265,6 @@ export default function App() {
               onToggleBookmark={(qId) =>
                 setCgProgress((prev) => toggleCgBookmark(prev, qId))
               }
-              onOpenAdmin={() => openAdminConsole('culture-generale')}
             />
           ) : activeView === 'challenges' ? (
             <ChallengesView

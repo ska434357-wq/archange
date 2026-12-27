@@ -5,7 +5,6 @@ import {
   BellRing,
   CheckCircle2,
   Flame,
-  Sparkles,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -100,18 +99,13 @@ export function DailyWidget({
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700">
-                <Sparkles className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="font-display text-base font-semibold text-slate-950">
-                  Question du jour
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {formatShortFrenchDate(dateKey)} · {subjectLabel}
-                </p>
-              </div>
+            <div>
+              <h2 className="font-display text-lg font-semibold text-slate-950">
+                Question du jour
+              </h2>
+              <p className="text-xs text-slate-500">
+                {formatShortFrenchDate(dateKey)} · {subjectLabel}
+              </p>
             </div>
 
             {isAnswered ? (
@@ -144,7 +138,7 @@ export function DailyWidget({
           </div>
 
           {dailyNote && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+            <p className="rounded-lg bg-ochre-50 px-3.5 py-2 text-xs text-ochre-700 border border-ochre-200">
               {dailyNote}
             </p>
           )}
@@ -210,18 +204,16 @@ export function DailyWidget({
         >
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700">
-                  <Trophy className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-semibold text-slate-950">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-ochre-600 shrink-0" />
+                  <h2 className="font-display text-lg font-semibold text-slate-950">
                     Défi quotidien
                   </h2>
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    {dailyChallengeCount} questions · {dailyChallengeMinutes} min chrono
-                  </p>
                 </div>
+                <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                  {dailyChallengeCount} questions · {dailyChallengeMinutes} min chrono
+                </p>
               </div>
               {dailyChallengeStatus?.completed && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 tabular-nums">

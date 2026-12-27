@@ -21,7 +21,8 @@ import {
 } from './components/SessionRunner';
 import { StudyHubView } from './components/StudyHubView';
 import { SubjectsView } from './components/SubjectsView';
-import { TopBar } from './components/TopBar';
+import { AppShell } from './components/AppShell';
+import { useTheme } from './hooks/useTheme';
 import { CADRE_A_SUBJECT_MAP } from './data/cadreASubjects';
 import { ALL_CG_QUESTIONS, CG_QUESTION_BY_ID } from './data/cultureGenerale';
 import { CG_SESSION_SUBJECT_MAP } from './data/cultureGeneraleSubjects';
@@ -136,6 +137,7 @@ import {
 } from './utils/dailyEngine';
 
 export default function App() {
+  const { isDark, toggleTheme } = useTheme();
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [selectedSubject, setSelectedSubject] =
@@ -1044,18 +1046,20 @@ export default function App() {
 
   return (
     <>
-      <div className="protected-surface min-h-screen flex flex-col bg-slate-50 text-slate-900">
-        <TopBar
+      <div className="protected-surface min-h-screen bg-slate-50 text-slate-900">
+        <AppShell
           activeView={activeView}
-          onNavigate={handleNavigate}
-          onQuickStart={handleStartSprint}
-          onBrandTripleClick={() => openAdminConsole('saas')}
+          isDark={isDark}
           reviewCount={reviewCount}
           unreadNotifications={unreadNotificationsCount}
+          immersive={activeView === 'session'}
+          onNavigate={handleNavigate}
+          onQuickStart={handleStartSprint}
+          onToggleTheme={toggleTheme}
           onOpenNotifications={() => handleOpenNotifications('all')}
-        />
-
-        <div className="flex-1">
+          onBrandTripleClick={() => openAdminConsole('saas')}
+        >
+          <div>
           {activeView === 'session' && activeSession ? (
             <SessionRunner
               key={activeSession.id}
@@ -1369,50 +1373,53 @@ export default function App() {
               onStartMistakesReview={handleStartMistakesReview}
             />
           )}
-        </div>
-
-        <footer className="mt-16 border-t border-slate-200 bg-white py-6">
-          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 px-4 text-xs text-slate-500 lg:flex-row lg:items-center sm:px-6 lg:px-8">
-            <div className="space-y-1">
-              <p>
-                Concours+ · Base pédagogique intégrale ({allQuestions.length.toLocaleString('fr-FR')} QCM · {allExams.length} Concours Blancs · Grand Livre & Grand Guide)
-              </p>
-              <p>
-                {user
-                  ? `Synchronisé dans le Cloud (${user.displayName || user.email})`
-                  : 'Sauvegarde locale active · Connectez-vous dans Défis · Cloud pour synchroniser'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {saasSession ? (
-                <span className="font-mono text-slate-600 tabular-nums">
-                  {formatPlanLabel(saasSession.license.planMonths)} · Valide jusqu'au{' '}
-                  {formatSaasDate(saasSession.license.expiresAtIso)}
-                </span>
-              ) : (
-                <span className="font-semibold text-sky-800">
-                  Mode Aperçu Administrateur
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => handleNavigate('help')}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Aide & Guide
-              </button>
-              <PWAInstallButton variant="inline" />
-              <button
-                type="button"
-                onClick={handleSaasLogout}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Déconnexion
-              </button>
-            </div>
           </div>
-        </footer>
+
+          {activeView !== 'session' && (
+            <footer className="mt-14 border-t border-slate-200 bg-white py-6">
+              <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 px-4 text-xs text-slate-500 lg:flex-row lg:items-center sm:px-6 lg:px-8">
+                <div className="space-y-1">
+                  <p>
+                    Concours+ · Base pédagogique intégrale ({allQuestions.length.toLocaleString('fr-FR')} QCM · {allExams.length} Concours Blancs · Grand Livre & Grand Guide)
+                  </p>
+                  <p>
+                    {user
+                      ? `Synchronisé dans le Cloud (${user.displayName || user.email})`
+                      : 'Sauvegarde locale active · Connectez-vous dans Défis & Cloud pour synchroniser'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {saasSession ? (
+                    <span className="font-mono text-slate-600 tabular-nums">
+                      {formatPlanLabel(saasSession.license.planMonths)} · Valide jusqu'au{' '}
+                      {formatSaasDate(saasSession.license.expiresAtIso)}
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-sky-800">
+                      Mode Aperçu Administrateur
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('help')}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Aide & Guide
+                  </button>
+                  <PWAInstallButton variant="inline" />
+                  <button
+                    type="button"
+                    onClick={handleSaasLogout}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Déconnexion
+                  </button>
+                </div>
+              </div>
+            </footer>
+          )}
+        </AppShell>
 
         <OfflineIndicator />
         <ScreenProtection

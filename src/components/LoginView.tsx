@@ -5,8 +5,11 @@ import {
   CheckCircle2,
   KeyRound,
   MessageCircle,
+  Moon,
   ShieldCheck,
+  Sun,
 } from 'lucide-react';
+import { useTheme } from '../hooks/useTheme';
 import { redeemCloudCode } from '../services/saasService';
 import type { SubscriptionLicense } from '../types/saas';
 import { useTripleClick } from '../utils/saasAuth';
@@ -22,6 +25,7 @@ interface LoginViewProps {
 }
 
 export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
+  const { isDark, toggleTheme } = useTheme();
   const [code, setCode] = useState('');
   const [candidateName, setCandidateName] = useState('');
   const [loading, setLoading] = useState(false);
@@ -103,7 +107,16 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
             Concours+
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Passer en mode clair' : 'Passer en mode sombre'}
+              title={isDark ? 'Mode clair' : 'Mode sombre'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <PWAInstallButton variant="inline" />
           </div>
         </div>
@@ -117,7 +130,7 @@ export function LoginView({ onSuccess, onBrandTripleClick }: LoginViewProps) {
             <section className="flex flex-col justify-between p-6 sm:p-10 lg:col-span-6 lg:p-12 space-y-8">
               <div className="space-y-6">
                 <div className="space-y-2.5">
-                  <p className="text-xs font-medium tracking-wide text-sky-800">
+                  <p className="text-xs font-semibold tracking-wide text-ochre-700">
                     Plateforme de préparation · Burkina Faso
                   </p>
                   <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl lg:leading-[1.15]">

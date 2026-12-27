@@ -58,19 +58,19 @@ export function DashboardView({
       {/* Editorial Hero Section */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-10">
         <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-          <div className="lg:col-span-8 space-y-4">
-            <p className="text-xs font-medium tracking-wide text-slate-500">
+          <div className="lg:col-span-8 space-y-5">
+            <p className="text-xs font-semibold tracking-wide text-ochre-700">
               Grand Livre 2024 & Le Grand Guide · Concours Directs et Professionnels · Burkina Faso
             </p>
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
+            <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12]">
               Préparez vos concours avec la banque intégrale des épreuves et corrigés.
             </h1>
-            <p className="max-w-2xl text-base leading-relaxed text-slate-600">
+            <p className="max-w-2xl text-[15px] leading-relaxed text-slate-600">
               Entraînez-vous sur {totalQuestions.toLocaleString('fr-FR')} questions vérifiées issues
               de deux ouvrages de référence, réparties dans 10 disciplines et 23 concours blancs
               complets avec commentaires pédagogiques.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={onStartSprint}
@@ -90,31 +90,31 @@ export function DashboardView({
                 <button
                   type="button"
                   onClick={onStartMistakesReview}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-ochre-700 transition-colors hover:text-ochre-800 whitespace-nowrap"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  <span>Corriger {missedCount} erreurs</span>
+                  <span>Revoir {missedCount} erreur{missedCount > 1 ? 's' : ''}</span>
                 </button>
               )}
               <PWAInstallButton variant="banner" />
             </div>
           </div>
 
-          {/* Right Quick Action Summary */}
-          <div className="lg:col-span-4 border-t border-slate-200 pt-6 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0 space-y-3">
-            <h2 className="font-display text-lg font-semibold text-slate-900">
+          {/* Right Quick Action Summary — Hairline rows instead of nested boxes */}
+          <div className="lg:col-span-4 border-t border-slate-200 pt-6 lg:border-t-0 lg:border-l lg:pl-8 lg:pt-0">
+            <h2 className="font-display text-base font-semibold text-slate-900 pb-3">
               Accès direct
             </h2>
-            <div className="space-y-2">
+            <div className="divide-y divide-slate-200/80 border-t border-slate-200/80">
               <button
                 type="button"
                 onClick={() => onNavigate('study')}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/40"
+                className="group flex w-full items-center justify-between py-3 text-left transition-colors hover:text-sky-800"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <BookOpen className="h-4 w-4 text-sky-700 shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 group-hover:text-sky-800 truncate">
                       Fiches mémos & Flashcards
                     </div>
                     <div className="text-xs text-slate-500">
@@ -122,18 +122,18 @@ export function DashboardView({
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-slate-400" />
+                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-700" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('explorer')}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/40"
+                className="group flex w-full items-center justify-between py-3 text-left transition-colors hover:text-sky-800"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <Search className="h-4 w-4 text-sky-700 shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 group-hover:text-sky-800 truncate">
                       Explorateur ({totalQuestions.toLocaleString('fr-FR')} QCM)
                     </div>
                     <div className="text-xs text-slate-500">
@@ -141,37 +141,37 @@ export function DashboardView({
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-slate-400" />
+                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-700" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('review')}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/40"
+                className="group flex w-full items-center justify-between py-3 text-left transition-colors hover:text-sky-800"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <RotateCcw className="h-4 w-4 text-sky-700 shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 group-hover:text-sky-800 truncate">
                       Carnet de révision
                     </div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-slate-500 tabular-nums">
                       {missedCount} erreur(s) · {progress.bookmarks.length} favori(s)
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-slate-400" />
+                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-700" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('help')}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/40"
+                className="group flex w-full items-center justify-between py-3 text-left transition-colors hover:text-sky-800"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <HelpCircle className="h-4 w-4 text-sky-700 shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 group-hover:text-sky-800 truncate">
                       Guide d’utilisation
                     </div>
                     <div className="text-xs text-slate-500">
@@ -179,7 +179,7 @@ export function DashboardView({
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-slate-400" />
+                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-700" />
               </button>
             </div>
           </div>
@@ -188,51 +188,52 @@ export function DashboardView({
 
       {dailySlot}
 
-      {/* New Module Spotlight: Concours Professionnels – Cadre A */}
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-5 sm:flex-row sm:items-center">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">
-            Nouveau module · CONCOURS PROFESSIONNELS – CADRE A
-          </p>
-          <h2 className="font-display text-lg font-semibold text-slate-950">
-            Administrateur des services financiers & Inspecteur du Trésor
-          </h2>
-          <p className="text-xs text-slate-600 sm:text-sm">
-            Ministère de l’Économie et des Finances du Burkina Faso · Architecture évolutive
-            de 1 000 QCM (lots de 100), entraînement expliqué et examen blanc de 2 heures.
-          </p>
-        </div>
+      {/* Featured Specialized Modules (2-Column Editorial Strip) */}
+      <section className="grid gap-4 lg:grid-cols-2">
         <button
           type="button"
           onClick={() => onNavigate('cadre-a')}
-          className="inline-flex items-center justify-center gap-2 rounded-lg border border-sky-700 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900 transition-colors hover:bg-sky-100 whitespace-nowrap shrink-0"
+          className="group flex h-full flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 text-left transition-colors hover:border-sky-300"
         >
-          <span>Ouvrir le module Cadre A</span>
-          <ArrowRight className="h-4 w-4" />
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-sky-700">
+              Concours professionnels · Cadre A
+            </p>
+            <h2 className="font-display text-lg font-semibold text-slate-950 group-hover:text-sky-800">
+              Administrateur des services financiers & Inspecteur du Trésor
+            </h2>
+            <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+              Ministère de l’Économie et des Finances · Banque évolutive de 1 000 QCM par lots de
+              100, entraînement expliqué et examen blanc de 2 heures.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700">
+            <span>Ouvrir le module Cadre A</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+          </span>
         </button>
-      </section>
 
-      {/* New Module Spotlight: Culture Générale – Banque de QCM */}
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-5 sm:flex-row sm:items-center">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
-            Nouveau module · CULTURE GÉNÉRALE – BANQUE DE QCM
-          </p>
-          <h2 className="font-display text-lg font-semibold text-slate-950">
-            1 000 QCM vérifiés · 10 catégories fondamentales
-          </h2>
-          <p className="text-xs text-slate-600 sm:text-sm">
-            Littérature africaine, mythologie grecque, expressions françaises, civilisations,
-            histoire, géographie, langue française, sciences, Burkina Faso et organisations internationales.
-          </p>
-        </div>
         <button
           type="button"
           onClick={() => onNavigate('culture-generale')}
-          className="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 whitespace-nowrap shrink-0"
+          className="group flex h-full flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 text-left transition-colors hover:border-ochre-600/50"
         >
-          <span>Ouvrir Culture Générale</span>
-          <ArrowRight className="h-4 w-4" />
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-ochre-700">
+              Culture Générale · Banque de QCM
+            </p>
+            <h2 className="font-display text-lg font-semibold text-slate-950 group-hover:text-sky-800">
+              1 000 QCM vérifiés · 10 catégories fondamentales
+            </h2>
+            <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+              Littérature africaine, mythologie grecque, expressions françaises, civilisations,
+              histoire, géographie, sciences, Burkina Faso et organisations internationales.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-ochre-700">
+            <span>Ouvrir Culture Générale</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+          </span>
         </button>
       </section>
 

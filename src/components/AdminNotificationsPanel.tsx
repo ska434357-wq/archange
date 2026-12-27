@@ -22,7 +22,9 @@ import {
   saveDailyContentOverride,
   saveNotificationSettings,
   sendAdminPushBroadcast,
+  triggerAdminPushDispatch,
 } from '../services/notificationService';
+import { SUBJECT_MAP } from '../data/subjects';
 import {
   CATEGORY_LABELS,
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -99,8 +101,13 @@ export function AdminNotificationsPanel({
   const [challengeTitle, setChallengeTitle] = useState('');
   const [challengeIds, setChallengeIds] = useState<string[]>([]);
   const [challengeMinutes, setChallengeMinutes] = useState(10);
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushBody, setPushBody] = useState('');
+  const [pushSendHourGmt, setPushSendHourGmt] = useState<number>(-1);
   const [qSearch, setQSearch] = useState('');
   const [savingDaily, setSavingDaily] = useState(false);
+  const [syncingDays, setSyncingDays] = useState(false);
+  const [dispatchingMode, setDispatchingMode] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -140,6 +147,13 @@ export function AdminNotificationsPanel({
       setChallengeTitle(ov?.challengeTitle || '');
       setChallengeIds(ov?.challengeQuestionIds || []);
       setChallengeMinutes(ov?.challengeDurationMinutes || settings.dailyChallengeMinutes || 10);
+      setPushTitle(ov?.pushTitle || '');
+      setPushBody(ov?.pushBody || '');
+      setPushSendHourGmt(
+        typeof ov?.pushSendHourGmt === 'number' && ov.pushSendHourGmt >= 0
+          ? ov.pushSendHourGmt
+          : -1
+      );
     });
     return () => {
       cancelled = true;
@@ -303,6 +317,15 @@ export function AdminNotificationsPanel({
     setSavingDaily(true);
     setFeedback(null);
     try {
+      const selectedQ =
+        dailyQuestionId && questionById[dailyQuestionId]
+          ? questionById[dailyQuestionId]
+          : previewAutoDaily?.question || null;
+      const previewText = selectedQ ? selectedQ.question.slice(0, 240) : '';
+      const subjectLabel = selectedQ
+        ? (SUBJECT_MAP[selectedQ.subject]?.shortLabel || 'Culture Générale').slice(0, 60)
+        : '';
+
       await saveDailyContentOverride({
         dateKey: curateDate,
         dailyQuestionId,
@@ -310,10 +333,15 @@ export function AdminNotificationsPanel({
         challengeTitle,
         challengeQuestionIds: challengeIds,
         challengeDurationMinutes: challengeMinutes,
+        dailyQuestionPreview: previewText,
+        dailyQuestionSubject: subjectLabel,
+        pushTitle,
+        pushBody,
+        pushSendHourGmt,
       });
       setFeedback({
         kind: 'ok',
-        text: `Programmation quotidienne enregistrée pour le ${curateDate}.`,
+        text: `Programmation quotidienne et aperçu push enregistrés pour le ${curateDate}.`,
       });
       onDataChanged?.();
     } catch (err) {
@@ -323,6 +351,80 @@ export function AdminNotificationsPanel({
       });
     } finally {
       setSavingDaily(false);
+    }
+  };
+
+  const handleBulkSyncUpcoming = async (days: number) => {
+    if (!isCloudAdmin) return;
+    setSyncingDays(true);
+    setFeedback(null);
+    try {
+      let synced = 0;
+      const base = new Date();
+      for (let i = 0; i < days; i++) {
+        const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + i));
+        const key = d.toISOString().slice(0, 10);
+        const existing = await fetchDailyContentOverride(key);
+        const auto = getDailyQuestion(key, existing);
+        if (!auto?.question) continue;
+        // Skip already customized push copy so manual edits are preserved
+        if (existing?.dailyQuestionPreview && existing.dailyQuestionPreview.length > 10) {
+          continue;
+        }
+        await saveDailyContentOverride({
+          dateKey: key,
+          dailyQuestionId: existing?.dailyQuestionId || '',
+          dailyQuestionNote: existing?.dailyQuestionNote || '',
+          challengeTitle: existing?.challengeTitle || '',
+          challengeQuestionIds: existing?.challengeQuestionIds || [],
+          challengeDurationMinutes:
+            existing?.challengeDurationMinutes || settings.dailyChallengeMinutes || 10,
+          dailyQuestionPreview: auto.question.question.slice(0, 240),
+          dailyQuestionSubject: (
+            SUBJECT_MAP[auto.question.subject]?.shortLabel || 'Culture Générale'
+          ).slice(0, 60),
+          pushTitle: existing?.pushTitle || '',
+          pushBody: existing?.pushBody || '',
+          pushSendHourGmt:
+            typeof existing?.pushSendHourGmt === 'number' ? existing.pushSendHourGmt : -1,
+        });
+        synced += 1;
+      }
+      setFeedback({
+        kind: 'ok',
+        text: `${synced} jour(s) synchronisé(s) avec la vraie Question du jour pour les notifications hors application.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Erreur lors de la synchronisation des jours.',
+      });
+    } finally {
+      setSyncingDays(false);
+    }
+  };
+
+  const handleManualDispatch = async (
+    mode: 'hourly' | 'question_du_jour' | 'defi_quotidien' | 'rappel'
+  ) => {
+    setDispatchingMode(mode);
+    setFeedback(null);
+    try {
+      const res = await triggerAdminPushDispatch({ adminToken, mode });
+      if (res.ok) {
+        setFeedback({
+          kind: 'ok',
+          text: `Diffusion (${mode}) exécutée : ${res.sent} envoyé(s), ${res.failed} échec(s), ${res.pruned} expiré(s) nettoyé(s).`,
+        });
+        await loadAll();
+      } else {
+        setFeedback({
+          kind: 'error',
+          text: res.error || 'Diffusion impossible (vérifiez les clés VAPID).',
+        });
+      }
+    } finally {
+      setDispatchingMode(null);
     }
   };
 
@@ -397,12 +499,16 @@ export function AdminNotificationsPanel({
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Annonces</p>
-          <p className="mt-1 font-mono text-2xl font-semibold text-sky-800 tabular-nums">
-            {notifications.filter((n) => n.status === 'published').length}
+          <p className="text-xs font-medium text-slate-500">Dernier envoi push</p>
+          <p className="mt-1 font-mono text-sm font-semibold text-sky-800 tabular-nums">
+            {pushStatus?.lastDispatch
+              ? `${pushStatus.lastDispatch.sent} envoyé(s)`
+              : 'Aucun envoi'}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Sur {notifications.length} au total
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {pushStatus?.lastDispatch
+              ? `${pushStatus.lastDispatch.dateKey} · ${String(pushStatus.lastDispatch.hourGmt).padStart(2, '0')}h GMT`
+              : `${notifications.filter((n) => n.status === 'published').length} annonce(s) active(s)`}
           </p>
         </div>
       </div>
@@ -796,6 +902,74 @@ export function AdminNotificationsPanel({
             </div>
           </div>
 
+          {/* Per-date off-app push scheduling (Option B) */}
+          <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-sky-950">
+                  Notification téléphone programmée ({curateDate})
+                </h4>
+                <p className="text-[11px] text-slate-600">
+                  L’aperçu réel de la Question du jour est automatiquement joint à la sauvegarde.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={syncingDays || !isCloudAdmin}
+                onClick={() => void handleBulkSyncUpcoming(14)}
+                className="rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
+              >
+                {syncingDays ? 'Synchronisation…' : 'Pré-remplir les 14 prochains jours'}
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Titre push personnalisé (optionnel)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={pushTitle}
+                  onChange={(e) => setPushTitle(e.target.value)}
+                  placeholder="Ex. Question du jour · Droit"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Message push personnalisé (optionnel)
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={pushBody}
+                  onChange={(e) => setPushBody(e.target.value)}
+                  placeholder="Vide = extrait automatique du QCM"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Heure d’envoi imposée (GMT)
+                </label>
+                <select
+                  value={pushSendHourGmt}
+                  onChange={(e) => setPushSendHourGmt(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                >
+                  <option value={-1}>Respecter l’heure de chaque candidat</option>
+                  <option value={6}>06h00 GMT (imposé)</option>
+                  <option value={7}>07h00 GMT (imposé)</option>
+                  <option value={8}>08h00 GMT (imposé)</option>
+                  <option value={12}>12h00 GMT (imposé)</option>
+                  <option value={18}>18h00 GMT (imposé)</option>
+                  <option value={20}>20h00 GMT (imposé)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
           {/* Search helper */}
           <div className="space-y-2 border-t border-slate-200 pt-4">
             <div className="relative">
@@ -1020,17 +1194,47 @@ export function AdminNotificationsPanel({
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-1">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-2">
             <p className="font-semibold text-slate-800">
-              Planification Vercel Hobby (gratuite)
+              Planification horaire gratuite (Vercel Hobby + GitHub Actions)
             </p>
             <p>
               Le fichier <code className="font-mono">vercel.json</code> exécute{' '}
               <code className="font-mono">/api/notifications/dispatch</code> chaque jour à{' '}
-              <strong>07h00 GMT</strong> (Ouagadougou). Pour un 2<sup>e</sup> créneau à 18h00 GMT,
-              appelez cette même URL depuis GitHub Actions ou cron-job.org avec l’en-tête{' '}
-              <code className="font-mono">Authorization: Bearer CRON_SECRET</code>.
+              <strong>07h00 GMT</strong>. Pour respecter l’heure exacte choisie par chaque
+              candidat (06h–21h GMT) et envoyer les rappels de rattrapage, activez le workflow
+              inclus <code className="font-mono">.github/workflows/push-dispatch.yml</code>{' '}
+              (secrets GitHub : <code className="font-mono">APP_URL</code> et{' '}
+              <code className="font-mono">CRON_SECRET</code>).
             </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={dispatchingMode !== null}
+                onClick={() => void handleManualDispatch('hourly')}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+              >
+                {dispatchingMode === 'hourly' ? 'Exécution…' : 'Exécuter le créneau actuel'}
+              </button>
+              <button
+                type="button"
+                disabled={dispatchingMode !== null}
+                onClick={() => void handleManualDispatch('question_du_jour')}
+                className="rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
+              >
+                {dispatchingMode === 'question_du_jour'
+                  ? 'Envoi…'
+                  : 'Forcer Q. du jour maintenant'}
+              </button>
+              <button
+                type="button"
+                disabled={dispatchingMode !== null}
+                onClick={() => void handleManualDispatch('rappel')}
+                className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+              >
+                {dispatchingMode === 'rappel' ? 'Envoi…' : 'Forcer rappel maintenant'}
+              </button>
+            </div>
           </div>
 
           <div className="flex justify-end">
@@ -1042,6 +1246,61 @@ export function AdminNotificationsPanel({
               <Save className="h-4 w-4" />
               <span>{savingSettings ? 'Sauvegarde…' : 'Enregistrer les réglages'}</span>
             </button>
+          </div>
+
+          {/* Dispatch History Log Table */}
+          <div className="border-t border-slate-200 pt-4 space-y-2.5">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Historique des derniers envois push
+            </h4>
+            {!pushStatus?.recentLogs || pushStatus.recentLogs.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Aucun envoi enregistré pour le moment sur ce serveur.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Date / Heure GMT</th>
+                      <th className="px-3 py-2">Mode</th>
+                      <th className="px-3 py-2">Source</th>
+                      <th className="px-3 py-2 text-right">Ciblés</th>
+                      <th className="px-3 py-2 text-right">Envoyés</th>
+                      <th className="px-3 py-2 text-right">Échecs</th>
+                      <th className="px-3 py-2 text-right">Nettoyés</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pushStatus.recentLogs.slice(0, 15).map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2 font-mono text-slate-700 whitespace-nowrap tabular-nums">
+                          {log.dateKey} · {String(log.hourGmt).padStart(2, '0')}h
+                        </td>
+                        <td className="px-3 py-2 font-medium text-slate-800 whitespace-nowrap">
+                          {log.mode}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                          {log.trigger}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                          {log.targeted}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                          {log.sent}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-700">
+                          {log.failed}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-500">
+                          {log.pruned}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </form>
       )}

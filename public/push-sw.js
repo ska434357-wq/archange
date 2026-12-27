@@ -33,12 +33,20 @@ self.addEventListener('push', (event) => {
       ? payload.tag.trim()
       : 'concours-plus-notif';
 
+  const actions = Array.isArray(payload.actions)
+    ? payload.actions
+        .filter((a) => a && typeof a.action === 'string' && typeof a.title === 'string')
+        .slice(0, 2)
+        .map((a) => ({ action: a.action, title: a.title }))
+    : [];
+
   const options = {
     body,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag,
     renotify: Boolean(payload.renotify),
+    actions,
     data: {
       url,
       category: payload.category || 'actualite',
@@ -51,6 +59,34 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+
+  if (event.action === 'snooze') {
+    event.waitUntil(
+      self.registration.pushManager
+        .getSubscription()
+        .then((sub) => {
+          if (!sub || !sub.endpoint) return undefined;
+          return fetch('/api/notifications/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'snooze',
+              endpoint: sub.endpoint,
+              minutes: 60,
+            }),
+          }).then(() =>
+            self.registration.showNotification('Rappel programmé · Concours+', {
+              body: 'Nous vous rappellerons la Question du jour dans environ 1 heure.',
+              icon: '/pwa-192x192.png',
+              badge: '/pwa-192x192.png',
+              tag: 'cp-snooze-ack',
+            })
+          );
+        })
+        .catch(() => undefined)
+    );
+    return;
+  }
 
   const rawUrl =
     event.notification && event.notification.data && typeof event.notification.data.url === 'string'

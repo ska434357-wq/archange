@@ -26,6 +26,8 @@ import {
   type NotificationStatus,
   type NotificationTargetView,
   type PushStatusResponse,
+  type ReminderRecurrence,
+  type ScheduledReminder,
   type UserNotificationPreferences,
 } from '../types/notifications';
 import { getTodayKeyGmt } from '../utils/dailyEngine';
@@ -75,10 +77,27 @@ export function loadUserNotificationPreferences(): UserNotificationPreferences {
         )
       : [...DEFAULT_USER_PREFERENCES.topics];
     const hour = Number(parsed.reminderHourGmt);
+    const followHour = Number(parsed.followUpHourGmt);
+    const rawDays = Array.isArray(parsed.activeDays)
+      ? Array.from(
+          new Set(
+            parsed.activeDays
+              .map((d) => Number(d))
+              .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+          )
+        ).slice(0, 7)
+      : [...DEFAULT_USER_PREFERENCES.activeDays];
     return {
       topics: topics.length > 0 ? topics : [...DEFAULT_USER_PREFERENCES.topics],
       reminderHourGmt:
         Number.isFinite(hour) && hour >= 0 && hour <= 23 ? Math.floor(hour) : 7,
+      followUpEnabled:
+        typeof parsed.followUpEnabled === 'boolean' ? parsed.followUpEnabled : true,
+      followUpHourGmt:
+        Number.isFinite(followHour) && followHour >= 0 && followHour <= 23
+          ? Math.floor(followHour)
+          : 18,
+      activeDays: rawDays.length > 0 ? rawDays : [...DEFAULT_USER_PREFERENCES.activeDays],
       inAppRemindersEnabled:
         typeof parsed.inAppRemindersEnabled === 'boolean'
           ? parsed.inAppRemindersEnabled
@@ -381,6 +400,18 @@ export async function fetchDailyContentOverride(
         3,
         Math.min(30, Number(d.challengeDurationMinutes) || 10)
       ),
+      dailyQuestionPreview:
+        typeof d.dailyQuestionPreview === 'string' ? d.dailyQuestionPreview : '',
+      dailyQuestionSubject:
+        typeof d.dailyQuestionSubject === 'string' ? d.dailyQuestionSubject : '',
+      pushTitle: typeof d.pushTitle === 'string' ? d.pushTitle : '',
+      pushBody: typeof d.pushBody === 'string' ? d.pushBody : '',
+      pushSendHourGmt:
+        typeof d.pushSendHourGmt === 'number' &&
+        d.pushSendHourGmt >= 0 &&
+        d.pushSendHourGmt <= 23
+          ? Math.floor(d.pushSendHourGmt)
+          : -1,
       updatedBy: String(d.updatedBy || 'admin'),
       updatedAtIso: String(d.updatedAtIso || new Date().toISOString()),
     };
@@ -395,6 +426,12 @@ export async function saveDailyContentOverride(
   const path = `daily_content/${override.dateKey}`;
   const nowIso = new Date().toISOString();
   const uid = auth.currentUser?.uid || 'admin';
+  const sendHour =
+    typeof override.pushSendHourGmt === 'number' &&
+    override.pushSendHourGmt >= 0 &&
+    override.pushSendHourGmt <= 23
+      ? Math.floor(override.pushSendHourGmt)
+      : -1;
   const clean: DailyContentOverride = {
     dateKey: override.dateKey,
     dailyQuestionId: override.dailyQuestionId.trim().slice(0, 128),
@@ -408,6 +445,11 @@ export async function saveDailyContentOverride(
       3,
       Math.min(30, Math.floor(override.challengeDurationMinutes || 10))
     ),
+    dailyQuestionPreview: (override.dailyQuestionPreview || '').trim().slice(0, 240),
+    dailyQuestionSubject: (override.dailyQuestionSubject || '').trim().slice(0, 60),
+    pushTitle: (override.pushTitle || '').trim().slice(0, 120),
+    pushBody: (override.pushBody || '').trim().slice(0, 300),
+    pushSendHourGmt: sendHour,
     updatedBy: uid.slice(0, 128),
     updatedAtIso: nowIso,
   };
@@ -430,6 +472,7 @@ export async function fetchCloudPushSubscriptions(): Promise<CloudPushSubscripti
       const data = d.data() as Record<string, unknown>;
       return {
         id: d.id,
+        userId: String(data.userId || ''),
         endpoint: String(data.endpoint || ''),
         p256dh: String(data.p256dh || ''),
         auth: String(data.auth || ''),
@@ -437,6 +480,14 @@ export async function fetchCloudPushSubscriptions(): Promise<CloudPushSubscripti
           ? (data.topics as NotificationCategory[])
           : ['question_du_jour', 'defi_quotidien', 'rappel', 'actualite'],
         reminderHourGmt: Number(data.reminderHourGmt ?? 7),
+        followUpEnabled:
+          typeof data.followUpEnabled === 'boolean' ? data.followUpEnabled : true,
+        followUpHourGmt: Number(data.followUpHourGmt ?? 18),
+        activeDays: Array.isArray(data.activeDays)
+          ? (data.activeDays as number[])
+          : [1, 2, 3, 4, 5, 6, 0],
+        lastDailyAnsweredDate: String(data.lastDailyAnsweredDate || ''),
+        snoozeUntilIso: String(data.snoozeUntilIso || ''),
         candidateLabel: String(data.candidateLabel || ''),
         updatedAtIso: String(data.updatedAtIso || ''),
       };
@@ -493,24 +544,58 @@ async function getAdminAuthHeader(adminToken?: string | null): Promise<Record<st
   return {};
 }
 
+async function getUserAuthHeader(saasToken?: string | null): Promise<Record<string, string>> {
+  if (auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) return { Authorization: `Bearer ${idToken}` };
+    } catch {
+      // Fallback to SaaS bearer token
+    }
+  }
+  if (saasToken && !saasToken.startsWith('firestore:') && saasToken !== 'cloud-admin') {
+    return { Authorization: `Bearer ${saasToken}` };
+  }
+  return {};
+}
+
+export function isSecureWebPushContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.isSecureContext ||
+    window.location.protocol === 'https:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1'
+  );
+}
+
 export async function fetchPushStatus(adminToken?: string | null): Promise<PushStatusResponse> {
+  const envPublicKey =
+    typeof import.meta.env?.VITE_VAPID_PUBLIC_KEY === 'string'
+      ? import.meta.env.VITE_VAPID_PUBLIC_KEY.trim()
+      : '';
   try {
     const headers = await getAdminAuthHeader(adminToken);
     const res = await fetch('/api/notifications/status', { headers });
     const ct = res.headers.get('content-type') || '';
     if (!res.ok || !ct.includes('application/json')) {
       return {
-        vapidConfigured: false,
-        publicKey: null,
+        vapidConfigured: Boolean(envPublicKey),
+        publicKey: envPublicKey || null,
         cronConfigured: false,
         storageMode: 'memory',
       };
     }
-    return (await res.json()) as PushStatusResponse;
+    const data = (await res.json()) as PushStatusResponse;
+    return {
+      ...data,
+      publicKey: data.publicKey || envPublicKey || null,
+      vapidConfigured: Boolean(data.vapidConfigured || envPublicKey),
+    };
   } catch {
     return {
-      vapidConfigured: false,
-      publicKey: null,
+      vapidConfigured: Boolean(envPublicKey),
+      publicKey: envPublicKey || null,
       cronConfigured: false,
       storageMode: 'memory',
     };
@@ -531,7 +616,15 @@ export async function subscribeBrowserToPush(params: {
   publicKey: string;
   prefs: UserNotificationPreferences;
   candidateLabel?: string;
+  saasToken?: string | null;
 }): Promise<{ ok: true; subscription: PushSubscription } | { ok: false; error: string }> {
+  if (!isSecureWebPushContext()) {
+    return {
+      ok: false,
+      error: 'HTTPS est obligatoire pour activer les notifications Web Push.',
+    };
+  }
+
   if (!isWebPushSupported()) {
     return {
       ok: false,
@@ -539,19 +632,32 @@ export async function subscribeBrowserToPush(params: {
     };
   }
 
+  // Geste utilisateur obligatoire : demande explicite d'autorisation
   const permission = await Notification.requestPermission();
+  if (permission === 'denied') {
+    return {
+      ok: false,
+      error:
+        "Autorisation refusée. Ouvrez les paramètres de votre navigateur (icône cadenas près de l’adresse) et autorisez les notifications pour Concours+.",
+    };
+  }
   if (permission !== 'granted') {
     return {
       ok: false,
-      error: "Autorisation refusée. Activez les notifications dans les réglages de votre navigateur.",
+      error: "Autorisation non accordée. Cliquez à nouveau sur « Activer les notifications » pour valider.",
     };
   }
 
   try {
-    const reg = await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
+    // S'assure que le Service Worker racine /sw.js est bien enregistré et prêt
+    let reg = await navigator.serviceWorker.getRegistration('/');
+    if (!reg) {
+      reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+    const readyReg = await navigator.serviceWorker.ready;
+    let sub = await readyReg.pushManager.getSubscription();
     if (!sub) {
-      sub = await reg.pushManager.subscribe({
+      sub = await readyReg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(params.publicKey),
       });
@@ -561,15 +667,23 @@ export async function subscribeBrowserToPush(params: {
     const endpoint = sub.endpoint;
     const p256dh = subJson.keys?.p256dh || '';
     const authKey = subJson.keys?.auth || '';
+    const userAuthHeaders = await getUserAuthHeader(params.saasToken);
 
-    // 1. Save to server endpoint (Upstash / local file store)
+    // 1. Enregistrement côté serveur (endpoint unique, userId attaché côté serveur si authentifié)
     const apiRes = await fetch('/api/notifications/subscribe', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...userAuthHeaders,
+      },
       body: JSON.stringify({
         subscription: subJson,
+        userId: auth.currentUser?.uid || undefined,
         topics: params.prefs.topics,
         reminderHourGmt: params.prefs.reminderHourGmt,
+        followUpEnabled: params.prefs.followUpEnabled,
+        followUpHourGmt: params.prefs.followUpHourGmt,
+        activeDays: params.prefs.activeDays,
         candidateLabel: (params.candidateLabel || '').slice(0, 80),
       }),
     });
@@ -582,17 +696,21 @@ export async function subscribeBrowserToPush(params: {
       };
     }
 
-    // 2. Mirror safely into Firestore push_subscriptions so Cloud Admin can also count/broadcast
-    if (p256dh && authKey) {
+    // 2. Miroir sécurisé dans Firestore push_subscriptions (uniquement pour l'utilisateur connecté, endpoint unique)
+    if (p256dh && authKey && auth.currentUser) {
       try {
         const subId = await sha256Hex(endpoint);
         await setDoc(doc(db, 'push_subscriptions', subId), {
           id: subId,
+          userId: auth.currentUser.uid,
           endpoint,
           p256dh,
           auth: authKey,
           topics: params.prefs.topics.slice(0, 4),
           reminderHourGmt: params.prefs.reminderHourGmt,
+          followUpEnabled: params.prefs.followUpEnabled,
+          followUpHourGmt: params.prefs.followUpHourGmt,
+          activeDays: params.prefs.activeDays.slice(0, 7),
           candidateLabel: (params.candidateLabel || '').slice(0, 80),
           updatedAtIso: new Date().toISOString(),
           updatedAt: serverTimestamp(),
@@ -616,35 +734,48 @@ export async function subscribeBrowserToPush(params: {
 
 export async function syncPushPreferences(
   prefs: UserNotificationPreferences,
-  candidateLabel?: string
+  candidateLabel?: string,
+  saasToken?: string | null
 ): Promise<boolean> {
   const sub = await getCurrentBrowserPushSubscription();
   if (!sub) return false;
   try {
     const subJson = sub.toJSON();
+    const userAuthHeaders = await getUserAuthHeader(saasToken);
     await fetch('/api/notifications/subscribe', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...userAuthHeaders,
+      },
       body: JSON.stringify({
         subscription: subJson,
+        userId: auth.currentUser?.uid || undefined,
         topics: prefs.topics,
         reminderHourGmt: prefs.reminderHourGmt,
+        followUpEnabled: prefs.followUpEnabled,
+        followUpHourGmt: prefs.followUpHourGmt,
+        activeDays: prefs.activeDays,
         candidateLabel: (candidateLabel || '').slice(0, 80),
       }),
     });
     const p256dh = subJson.keys?.p256dh || '';
     const authKey = subJson.keys?.auth || '';
-    if (p256dh && authKey) {
+    if (p256dh && authKey && auth.currentUser) {
       const subId = await sha256Hex(sub.endpoint);
       await setDoc(
         doc(db, 'push_subscriptions', subId),
         {
           id: subId,
+          userId: auth.currentUser.uid,
           endpoint: sub.endpoint,
           p256dh,
           auth: authKey,
           topics: prefs.topics.slice(0, 4),
           reminderHourGmt: prefs.reminderHourGmt,
+          followUpEnabled: prefs.followUpEnabled,
+          followUpHourGmt: prefs.followUpHourGmt,
+          activeDays: prefs.activeDays.slice(0, 7),
           candidateLabel: (candidateLabel || '').slice(0, 80),
           updatedAtIso: new Date().toISOString(),
           updatedAt: serverTimestamp(),
@@ -655,6 +786,264 @@ export async function syncPushPreferences(
     return true;
   } catch {
     return false;
+  }
+}
+
+// --- Personal scheduled reminders (strictly scoped to the authenticated user) ---
+
+export async function fetchMyReminders(
+  saasToken?: string | null
+): Promise<{ ok: boolean; reminders: ScheduledReminder[]; error?: string }> {
+  const headers = await getUserAuthHeader(saasToken);
+  if (!headers.Authorization) {
+    return { ok: false, reminders: [], error: 'Connectez-vous pour gérer vos rappels.' };
+  }
+  try {
+    const res = await fetch('/api/notifications/subscribe?resource=reminders', {
+      method: 'GET',
+      headers,
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      reminders?: ScheduledReminder[];
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        reminders: [],
+        error: data.error || 'Impossible de charger vos rappels.',
+      };
+    }
+    return {
+      ok: true,
+      reminders: Array.isArray(data.reminders) ? data.reminders : [],
+    };
+  } catch {
+    return { ok: false, reminders: [], error: 'Erreur réseau lors du chargement des rappels.' };
+  }
+}
+
+export async function createMyReminder(params: {
+  title: string;
+  body: string;
+  remindAtIso: string;
+  recurrence: ReminderRecurrence;
+  url?: string;
+  saasToken?: string | null;
+}): Promise<{ ok: boolean; reminder?: ScheduledReminder; error?: string }> {
+  const headers = await getUserAuthHeader(params.saasToken);
+  if (!headers.Authorization) {
+    return { ok: false, error: 'Connectez-vous pour programmer un rappel.' };
+  }
+  try {
+    const res = await fetch('/api/notifications/subscribe', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({
+        action: 'reminder_create',
+        title: params.title.trim().slice(0, 120),
+        body: params.body.trim().slice(0, 400),
+        remindAtIso: params.remindAtIso,
+        recurrence: params.recurrence,
+        url: params.url || '/?open=daily-question',
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      reminder?: ScheduledReminder;
+      error?: string;
+    };
+    if (!res.ok || !data.reminder) {
+      return { ok: false, error: data.error || 'Impossible de créer ce rappel.' };
+    }
+    // Miroir Firestore optionnel si connecté avec Google (strictement privé à l'utilisateur)
+    if (auth.currentUser) {
+      const rem = data.reminder;
+      await setDoc(doc(db, 'reminders', rem.id), {
+        ...rem,
+        userId: auth.currentUser.uid,
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
+    return { ok: true, reminder: data.reminder };
+  } catch {
+    return { ok: false, error: 'Erreur réseau lors de la création du rappel.' };
+  }
+}
+
+export async function toggleMyReminderCompleted(params: {
+  id: string;
+  completed: boolean;
+  saasToken?: string | null;
+}): Promise<{ ok: boolean; reminder?: ScheduledReminder; error?: string }> {
+  const headers = await getUserAuthHeader(params.saasToken);
+  if (!headers.Authorization) {
+    return { ok: false, error: 'Authentification requise.' };
+  }
+  try {
+    const res = await fetch('/api/notifications/subscribe', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({
+        action: 'reminder_complete',
+        id: params.id,
+        completed: params.completed,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      reminder?: ScheduledReminder;
+      error?: string;
+    };
+    if (!res.ok || !data.reminder) {
+      return { ok: false, error: data.error || 'Impossible de mettre à jour ce rappel.' };
+    }
+    if (auth.currentUser) {
+      await setDoc(
+        doc(db, 'reminders', params.id),
+        { completed: params.completed, updatedAtIso: new Date().toISOString(), updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch(() => undefined);
+    }
+    return { ok: true, reminder: data.reminder };
+  } catch {
+    return { ok: false, error: 'Erreur réseau.' };
+  }
+}
+
+export async function deleteMyReminder(params: {
+  id: string;
+  saasToken?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  const headers = await getUserAuthHeader(params.saasToken);
+  if (!headers.Authorization) {
+    return { ok: false, error: 'Authentification requise.' };
+  }
+  try {
+    const res = await fetch('/api/notifications/subscribe', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({
+        action: 'reminder_delete',
+        id: params.id,
+      }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: 'Impossible de supprimer ce rappel.' };
+    }
+    if (auth.currentUser) {
+      await deleteDoc(doc(db, 'reminders', params.id)).catch(() => undefined);
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Erreur réseau.' };
+  }
+}
+
+export async function markDailyQuestionAnsweredForPush(dateKey: string): Promise<void> {
+  const sub = await getCurrentBrowserPushSubscription();
+  if (!sub) return;
+  try {
+    await fetch('/api/notifications/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'answered',
+        endpoint: sub.endpoint,
+        dateKey,
+      }),
+    });
+  } catch {
+    // Non-blocking background sync
+  }
+}
+
+export async function sendSelfTestPush(
+  previewBody?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const sub = await getCurrentBrowserPushSubscription();
+  if (!sub) {
+    return {
+      ok: false,
+      error: "Activez d’abord les notifications push sur cet appareil.",
+    };
+  }
+  try {
+    const res = await fetch('/api/notifications/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'test',
+        subscription: sub.toJSON(),
+        previewBody: (previewBody || '').slice(0, 220),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error || "Impossible d’envoyer la notification test.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Erreur réseau lors du test push.' };
+  }
+}
+
+export async function triggerAdminPushDispatch(params: {
+  adminToken?: string | null;
+  mode: 'hourly' | 'auto' | 'question_du_jour' | 'defi_quotidien' | 'rappel';
+}): Promise<{
+  ok: boolean;
+  sent: number;
+  failed: number;
+  pruned: number;
+  error?: string;
+}> {
+  try {
+    const headers = await getAdminAuthHeader(params.adminToken);
+    const res = await fetch(
+      `/api/notifications/dispatch?mode=${encodeURIComponent(params.mode)}`,
+      {
+        method: 'POST',
+        headers,
+      }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      dispatched?: Array<{ sent?: number; failed?: number; pruned?: number }>;
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        sent: 0,
+        failed: 0,
+        pruned: 0,
+        error: data.error || `Erreur serveur (${res.status}).`,
+      };
+    }
+    const items = Array.isArray(data.dispatched) ? data.dispatched : [];
+    return {
+      ok: Boolean(data.ok),
+      sent: items.reduce((s, x) => s + Number(x.sent || 0), 0),
+      failed: items.reduce((s, x) => s + Number(x.failed || 0), 0),
+      pruned: items.reduce((s, x) => s + Number(x.pruned || 0), 0),
+      error: data.error,
+    };
+  } catch {
+    return { ok: false, sent: 0, failed: 0, pruned: 0, error: 'Erreur réseau.' };
   }
 }
 

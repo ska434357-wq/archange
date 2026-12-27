@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  appendDispatchLog,
+  getTodayKeyOuagadougou,
   listPushSubscriptions,
   sendPushBatch,
   validateBroadcastPayload,
@@ -131,6 +133,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       sendJson(res, 503, { error: result.error, sent: 0, failed: 0, pruned: 0 });
       return;
     }
+
+    await appendDispatchLog({
+      id: `send-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      atIso: new Date().toISOString(),
+      dateKey: getTodayKeyOuagadougou(),
+      hourGmt: new Date().getUTCHours(),
+      mode: category,
+      trigger: 'admin',
+      targeted: targets.length,
+      sent: result.sent,
+      failed: result.failed,
+      pruned: result.pruned,
+      previewTitle: parsedPayload.data.title.slice(0, 120),
+    });
 
     sendJson(res, 200, {
       ok: true,

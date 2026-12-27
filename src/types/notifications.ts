@@ -39,6 +39,11 @@ export interface DailyContentOverride {
   challengeTitle: string;
   challengeQuestionIds: string[];
   challengeDurationMinutes: number;
+  dailyQuestionPreview?: string;
+  dailyQuestionSubject?: string;
+  pushTitle?: string;
+  pushBody?: string;
+  pushSendHourGmt?: number; // -1 or undefined = respect each subscriber's hour
   updatedBy: string;
   updatedAtIso: string;
 }
@@ -59,7 +64,24 @@ export interface NotificationSettings {
 export interface UserNotificationPreferences {
   topics: NotificationCategory[];
   reminderHourGmt: number;
+  followUpEnabled: boolean;
+  followUpHourGmt: number;
+  activeDays: number[]; // 0 = Dim, 1 = Lun ... 6 = Sam
   inAppRemindersEnabled: boolean;
+}
+
+export interface PushDispatchLog {
+  id: string;
+  atIso: string;
+  dateKey: string;
+  hourGmt: number;
+  mode: string;
+  trigger: 'cron' | 'admin' | 'manual' | 'test';
+  targeted: number;
+  sent: number;
+  failed: number;
+  pruned: number;
+  previewTitle: string;
 }
 
 export interface PushStatusResponse {
@@ -68,16 +90,41 @@ export interface PushStatusResponse {
   cronConfigured: boolean;
   storageMode: 'upstash' | 'file' | 'memory';
   activeSubscribers?: number;
+  lastDispatch?: PushDispatchLog | null;
+  recentLogs?: PushDispatchLog[];
 }
 
 export interface CloudPushSubscription {
   id: string;
+  userId?: string;
   endpoint: string;
   p256dh: string;
   auth: string;
   topics: NotificationCategory[];
   reminderHourGmt: number;
+  followUpEnabled?: boolean;
+  followUpHourGmt?: number;
+  activeDays?: number[];
+  lastDailyAnsweredDate?: string;
+  snoozeUntilIso?: string;
   candidateLabel: string;
+  updatedAtIso: string;
+}
+
+export type ReminderRecurrence = 'none' | 'daily' | 'weekly';
+
+export interface ScheduledReminder {
+  id: string;
+  userId: string;
+  title: string;
+  body: string;
+  remindAtIso: string;
+  recurrence: ReminderRecurrence;
+  notified: boolean;
+  notifiedAtIso: string;
+  completed: boolean;
+  url: string;
+  createdAtIso: string;
   updatedAtIso: string;
 }
 
@@ -97,6 +144,18 @@ export interface DailyChallengeStatus {
   totalQuestions: number;
 }
 
+export const ALL_WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
+
+export const WEEKDAY_SHORT_LABELS: Record<number, string> = {
+  1: 'Lun',
+  2: 'Mar',
+  3: 'Mer',
+  4: 'Jeu',
+  5: 'Ven',
+  6: 'Sam',
+  0: 'Dim',
+};
+
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   id: 'global',
   dailyQuestionEnabled: true,
@@ -113,6 +172,9 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 export const DEFAULT_USER_PREFERENCES: UserNotificationPreferences = {
   topics: ['question_du_jour', 'defi_quotidien', 'rappel', 'actualite'],
   reminderHourGmt: 7,
+  followUpEnabled: true,
+  followUpHourGmt: 18,
+  activeDays: [1, 2, 3, 4, 5, 6, 0],
   inAppRemindersEnabled: true,
 };
 

@@ -7,36 +7,52 @@ import {
   Clock,
   ExternalLink,
   Megaphone,
+  Plus,
+  Repeat,
+  Send,
   Smartphone,
   Sparkles,
+  Trash2,
   Trophy,
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
+  createMyReminder,
+  deleteMyReminder,
+  fetchMyReminders,
   fetchPushStatus,
   getCurrentBrowserPushSubscription,
+  isSecureWebPushContext,
   isWebPushSupported,
+  sendSelfTestPush,
   subscribeBrowserToPush,
   syncPushPreferences,
+  toggleMyReminderCompleted,
   unsubscribeBrowserFromPush,
 } from '../services/notificationService';
 import {
+  ALL_WEEKDAYS,
   CATEGORY_LABELS,
+  WEEKDAY_SHORT_LABELS,
   type AppNotification,
   type NotificationCategory,
   type NotificationTargetView,
   type PushStatusResponse,
+  type ReminderRecurrence,
+  type ScheduledReminder,
   type UserNotificationPreferences,
 } from '../types/notifications';
 
 interface NotificationCenterProps {
   isOpen: boolean;
-  initialTab?: 'all' | 'news' | 'prefs';
+  initialTab?: 'all' | 'news' | 'reminders' | 'prefs';
   notifications: AppNotification[];
   readIds: string[];
   prefs: UserNotificationPreferences;
   candidateLabel?: string;
+  saasToken?: string | null;
+  isGoogleSignedIn?: boolean;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onUpdatePrefs: (next: UserNotificationPreferences) => void;
@@ -83,6 +99,26 @@ function getCategoryIcon(cat: NotificationCategory) {
   }
 }
 
+function defaultReminderDateTimeLocal(): string {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setSeconds(0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatReminderDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+}
+
 export function NotificationCenter({
   isOpen,
   initialTab = 'all',
@@ -90,6 +126,8 @@ export function NotificationCenter({
   readIds,
   prefs,
   candidateLabel,
+  saasToken,
+  isGoogleSignedIn = false,
   onMarkRead,
   onMarkAllRead,
   onUpdatePrefs,
@@ -97,20 +135,42 @@ export function NotificationCenter({
   onOpenTarget,
   onClose,
 }: NotificationCenterProps) {
-  const [tab, setTab] = useState<'all' | 'news' | 'prefs'>(initialTab);
+  const [tab, setTab] = useState<'all' | 'news' | 'reminders' | 'prefs'>(initialTab);
   const [pushStatus, setPushStatus] = useState<PushStatusResponse | null>(null);
   const [isSubscribed, setIsSubscribed] = useState(false);
+  const [permissionState, setPermissionState] = useState<NotificationPermission | 'unsupported'>('default');
   const [pushBusy, setPushBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  // Rappels programmés personnels
+  const [reminders, setReminders] = useState<ScheduledReminder[]>([]);
+  const [remindersLoading, setRemindersLoading] = useState(false);
+  const [remBusy, setRemBusy] = useState(false);
+  const [remMsg, setRemMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [remTitle, setRemTitle] = useState('Réviser la Question du jour');
+  const [remBody, setRemBody] = useState('');
+  const [remDateTime, setRemDateTime] = useState<string>(defaultReminderDateTimeLocal);
+  const [remRecurrence, setRemRecurrence] = useState<ReminderRecurrence>('none');
 
   const { isIOS, isInstalled } = usePWAInstall();
   const pushSupported = isWebPushSupported();
+  const secureContext = isSecureWebPushContext();
+  const canManageServerReminders =
+    isGoogleSignedIn || Boolean(saasToken && !saasToken.startsWith('firestore:'));
   const readSet = new Set(readIds);
 
   useEffect(() => {
     if (!isOpen) return;
     setTab(initialTab);
     setPushMsg(null);
+    setRemMsg(null);
+
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setPermissionState(Notification.permission);
+    } else {
+      setPermissionState('unsupported');
+    }
 
     let cancelled = false;
     void fetchPushStatus().then((st) => {
@@ -123,10 +183,19 @@ export function NotificationCenter({
         onPushStateChanged(active);
       }
     });
+    if (canManageServerReminders) {
+      setRemindersLoading(true);
+      void fetchMyReminders(saasToken).then((res) => {
+        if (!cancelled) {
+          if (res.ok) setReminders(res.reminders);
+          setRemindersLoading(false);
+        }
+      });
+    }
     return () => {
       cancelled = true;
     };
-  }, [isOpen, initialTab, onPushStateChanged]);
+  }, [isOpen, initialTab, onPushStateChanged, canManageServerReminders, saasToken]);
 
   if (!isOpen) return null;
 
@@ -148,18 +217,54 @@ export function NotificationCenter({
     };
     onUpdatePrefs(next);
     if (isSubscribed) {
-      void syncPushPreferences(next, candidateLabel);
+      void syncPushPreferences(next, candidateLabel, saasToken);
+    }
+  };
+
+  const updatePrefsAndSync = (next: UserNotificationPreferences) => {
+    onUpdatePrefs(next);
+    if (isSubscribed) {
+      void syncPushPreferences(next, candidateLabel, saasToken);
     }
   };
 
   const handleHourChange = (hour: number) => {
-    const next: UserNotificationPreferences = {
+    updatePrefsAndSync({ ...prefs, reminderHourGmt: hour });
+  };
+
+  const handleFollowUpHourChange = (hour: number) => {
+    updatePrefsAndSync({ ...prefs, followUpHourGmt: hour });
+  };
+
+  const handleToggleDay = (day: number) => {
+    const exists = prefs.activeDays.includes(day);
+    const nextDays = exists
+      ? prefs.activeDays.filter((d) => d !== day)
+      : [...prefs.activeDays, day];
+    updatePrefsAndSync({
       ...prefs,
-      reminderHourGmt: hour,
-    };
-    onUpdatePrefs(next);
-    if (isSubscribed) {
-      void syncPushPreferences(next, candidateLabel);
+      activeDays: nextDays.length > 0 ? nextDays : [day],
+    });
+  };
+
+  const handleSendTest = async () => {
+    setTestBusy(true);
+    setPushMsg(null);
+    try {
+      const res = await sendSelfTestPush();
+      if (res.ok) {
+        setPushMsg({
+          kind: 'ok',
+          text: 'Notification test envoyée ! Vérifiez la barre de notifications de votre téléphone.',
+        });
+      } else {
+        setPushMsg({
+          kind: 'error',
+          text: res.error || "Impossible d’envoyer le test.",
+        });
+      }
+    } finally {
+      setTestBusy(false);
     }
   };
 
@@ -192,7 +297,11 @@ export function NotificationCenter({
         publicKey: st.publicKey,
         prefs,
         candidateLabel,
+        saasToken,
       });
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setPermissionState(Notification.permission);
+      }
       if (!res.ok) {
         setPushMsg({ kind: 'error', text: res.error });
         return;
@@ -201,10 +310,71 @@ export function NotificationCenter({
       onPushStateChanged(true);
       setPushMsg({
         kind: 'ok',
-        text: 'Notifications push activées ! Vous recevrez vos alertes quotidiennes sur cet appareil.',
+        text: 'Notifications activées ! Vous recevrez vos rappels même lorsque l’application est fermée.',
       });
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const handleCreateReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRemMsg(null);
+    const parsedDate = new Date(remDateTime);
+    if (!remTitle.trim() || remTitle.trim().length < 2) {
+      setRemMsg({ kind: 'error', text: 'Indiquez un titre de rappel (2 caractères minimum).' });
+      return;
+    }
+    if (!Number.isFinite(parsedDate.getTime())) {
+      setRemMsg({ kind: 'error', text: 'Choisissez une date et une heure valides.' });
+      return;
+    }
+    setRemBusy(true);
+    try {
+      const res = await createMyReminder({
+        title: remTitle,
+        body: remBody,
+        remindAtIso: parsedDate.toISOString(),
+        recurrence: remRecurrence,
+        url: '/?open=daily-question',
+        saasToken,
+      });
+      if (!res.ok || !res.reminder) {
+        setRemMsg({ kind: 'error', text: res.error || 'Impossible de programmer ce rappel.' });
+        return;
+      }
+      setReminders((prev) =>
+        [...prev, res.reminder!].sort((a, b) => Date.parse(a.remindAtIso) - Date.parse(b.remindAtIso))
+      );
+      setRemBody('');
+      setRemDateTime(defaultReminderDateTimeLocal());
+      setRemMsg({
+        kind: 'ok',
+        text: isSubscribed
+          ? 'Rappel programmé ! Vous serez notifié même app fermée.'
+          : 'Rappel enregistré. Pensez à activer les notifications dans l’onglet Préférences.',
+      });
+    } finally {
+      setRemBusy(false);
+    }
+  };
+
+  const handleToggleReminderDone = async (rem: ScheduledReminder) => {
+    const nextDone = !rem.completed;
+    const res = await toggleMyReminderCompleted({
+      id: rem.id,
+      completed: nextDone,
+      saasToken,
+    });
+    if (res.ok && res.reminder) {
+      setReminders((prev) => prev.map((r) => (r.id === rem.id ? res.reminder! : r)));
+    }
+  };
+
+  const handleDeleteReminder = async (id: string) => {
+    const res = await deleteMyReminder({ id, saasToken });
+    if (res.ok) {
+      setReminders((prev) => prev.filter((r) => r.id !== id));
     }
   };
 
@@ -255,14 +425,15 @@ export function NotificationCenter({
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50 px-5 py-2">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50 px-4 py-2">
           {(
             [
               { id: 'all', label: `Tout (${notifications.length})` },
               {
                 id: 'news',
-                label: `Actualités (${notifications.filter((n) => n.category === 'actualite').length})`,
+                label: `Actus (${notifications.filter((n) => n.category === 'actualite').length})`,
               },
+              { id: 'reminders', label: `Rappels (${reminders.filter((r) => !r.completed).length})` },
               { id: 'prefs', label: 'Préférences' },
             ] as const
           ).map((item) => (
@@ -270,7 +441,7 @@ export function NotificationCenter({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                 tab === item.id
                   ? 'bg-sky-700 text-white'
                   : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-950'
@@ -306,41 +477,76 @@ export function NotificationCenter({
                   </div>
                 </div>
 
+                {!secureContext && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                    Connexion HTTPS obligatoire : les notifications Web Push ne fonctionnent
+                    qu’en HTTPS (ou sur localhost).
+                  </div>
+                )}
+
                 {isIOS && !isInstalled && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    Sur iPhone/iPad (iOS 16.4+), installez d’abord Concours+ sur l’écran
-                    d’accueil (Partager → Sur l’écran d’accueil) pour recevoir les notifications push.
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                    <strong>iPhone / iPad :</strong> pour recevoir les notifications hors application,
+                    vous devez d’abord ajouter Concours+ à l’écran d’accueil : ouvrez cette page
+                    dans Safari, appuyez sur <strong>Partager</strong> puis sur{' '}
+                    <strong>« Sur l’écran d’accueil »</strong>, et relancez l’app depuis son icône.
+                  </div>
+                )}
+
+                {permissionState === 'denied' && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-800">
+                    <strong>Permission refusée :</strong> les notifications sont bloquées dans les
+                    réglages de votre navigateur. Cliquez sur l’icône cadenas près de la barre
+                    d’adresse pour les réautoriser.
                   </div>
                 )}
 
                 {!pushSupported ? (
                   <p className="text-xs text-slate-500">
-                    Ce navigateur ne prend pas en charge Web Push. Les rappels internes restent
-                    actifs dans l’application.
+                    Ce navigateur ne prend pas en charge Web Push (notifications standards).
+                    Utilisez Chrome, Edge, Firefox ou Safari installé sur l’écran d’accueil (iOS 16.4+).
+                    Les rappels internes restent actifs dans l’application.
                   </p>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={pushBusy}
-                    onClick={() => void handleTogglePush()}
-                    className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
-                      isSubscribed
-                        ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                        : 'bg-sky-700 text-white hover:bg-sky-800'
-                    }`}
-                  >
-                    {isSubscribed ? (
-                      <>
-                        <BellOff className="h-4 w-4" />
-                        <span>{pushBusy ? 'Mise à jour…' : 'Désactiver sur cet appareil'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <BellRing className="h-4 w-4" />
-                        <span>{pushBusy ? 'Activation…' : 'Activer les notifications push'}</span>
-                      </>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={pushBusy || !secureContext}
+                      onClick={() => void handleTogglePush()}
+                      className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                        isSubscribed
+                          ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                          : 'bg-sky-700 text-white hover:bg-sky-800'
+                      }`}
+                    >
+                      {isSubscribed ? (
+                        <>
+                          <BellOff className="h-4 w-4" />
+                          <span>{pushBusy ? 'Mise à jour…' : 'Désactiver sur cet appareil'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <BellRing className="h-4 w-4" />
+                          <span>{pushBusy ? 'Activation…' : 'Activer les notifications'}</span>
+                        </>
+                      )}
+                    </button>
+                    {isSubscribed && (
+                      <button
+                        type="button"
+                        disabled={testBusy}
+                        onClick={() => void handleSendTest()}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-sky-200 bg-white px-4 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-60"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>
+                          {testBusy
+                            ? 'Envoi du test…'
+                            : 'Envoyer une notification test sur cet appareil'}
+                        </span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 )}
 
                 {pushMsg && (
@@ -388,11 +594,112 @@ export function NotificationCenter({
                 </div>
               </div>
 
-              {/* In-app reminders & Hour */}
-              <div className="space-y-3 border-t border-slate-200 pt-4">
-                <label className="flex cursor-pointer items-center justify-between">
+              {/* Schedule & Smart Reminders */}
+              <div className="space-y-4 border-t border-slate-200 pt-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Programmation horaire (GMT / Ouagadougou)
+                </h3>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="notif-hour-gmt"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Heure de la Question du jour
+                  </label>
+                  <select
+                    id="notif-hour-gmt"
+                    value={prefs.reminderHourGmt}
+                    onChange={(e) => handleHourChange(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-700 focus:outline-none"
+                  >
+                    <option value={6}>06h00 GMT — Matinal</option>
+                    <option value={7}>07h00 GMT — Matin (recommandé)</option>
+                    <option value={8}>08h00 GMT — Début de journée</option>
+                    <option value={10}>10h00 GMT — Milieu de matinée</option>
+                    <option value={12}>12h00 GMT — Pause midi</option>
+                    <option value={14}>14h00 GMT — Après-midi</option>
+                    <option value={18}>18h00 GMT — Fin de journée</option>
+                    <option value={20}>20h00 GMT — Soir</option>
+                  </select>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+                  <label className="flex cursor-pointer items-start justify-between gap-3">
+                    <div>
+                      <span className="block text-sm font-medium text-slate-800">
+                        Rappel intelligent si non répondue
+                      </span>
+                      <span className="block text-[11px] text-slate-500">
+                        Annulé automatiquement dès que vous avez répondu à la Question du jour.
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={prefs.followUpEnabled}
+                      onChange={(e) =>
+                        updatePrefsAndSync({
+                          ...prefs,
+                          followUpEnabled: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-700 focus:ring-sky-700"
+                    />
+                  </label>
+
+                  {prefs.followUpEnabled && (
+                    <div>
+                      <label
+                        htmlFor="notif-followup-hour-gmt"
+                        className="block text-xs font-medium text-slate-600 mb-1"
+                      >
+                        Heure du rappel de rattrapage
+                      </label>
+                      <select
+                        id="notif-followup-hour-gmt"
+                        value={prefs.followUpHourGmt}
+                        onChange={(e) => handleFollowUpHourChange(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-700 focus:outline-none"
+                      >
+                        <option value={12}>12h00 GMT — Pause midi</option>
+                        <option value={16}>16h00 GMT — Fin d’après-midi</option>
+                        <option value={18}>18h00 GMT — Fin de journée (recommandé)</option>
+                        <option value={19}>19h00 GMT — Début de soirée</option>
+                        <option value={20}>20h00 GMT — Soir</option>
+                        <option value={21}>21h00 GMT — Avant de dormir</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Jours actifs
+                  </span>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {ALL_WEEKDAYS.map((day) => {
+                      const active = prefs.activeDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() => handleToggleDay(day)}
+                          className={`rounded-lg border py-1.5 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-sky-700 bg-sky-700 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {WEEKDAY_SHORT_LABELS[day]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between pt-1">
                   <span className="text-sm font-medium text-slate-800">
-                    Rappels internes de révision
+                    Rappels internes dans l’application
                   </span>
                   <input
                     type="checkbox"
@@ -406,28 +713,227 @@ export function NotificationCenter({
                     className="h-4 w-4 rounded border-slate-300 text-sky-700 focus:ring-sky-700"
                   />
                 </label>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="notif-hour-gmt"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Créneau horaire préféré (GMT / Ouagadougou)
-                  </label>
-                  <select
-                    id="notif-hour-gmt"
-                    value={prefs.reminderHourGmt}
-                    onChange={(e) => handleHourChange(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-700 focus:outline-none"
-                  >
-                    <option value={6}>06h00 GMT — Matinal</option>
-                    <option value={7}>07h00 GMT — Matin (recommandé)</option>
-                    <option value={12}>12h00 GMT — Pause midi</option>
-                    <option value={18}>18h00 GMT — Fin de journée</option>
-                    <option value={20}>20h00 GMT — Soir</option>
-                  </select>
-                </div>
               </div>
+            </div>
+          ) : tab === 'reminders' ? (
+            <div className="space-y-4 p-1">
+              {!isSubscribed && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-center justify-between gap-2">
+                  <span>Activez le push pour recevoir vos rappels même app fermée.</span>
+                  <button
+                    type="button"
+                    onClick={() => setTab('prefs')}
+                    className="shrink-0 rounded-lg bg-amber-700 px-2.5 py-1.5 font-semibold text-white hover:bg-amber-800"
+                  >
+                    Activer
+                  </button>
+                </div>
+              )}
+
+              {!canManageServerReminders ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center space-y-2">
+                  <Clock className="mx-auto h-7 w-7 text-slate-400" />
+                  <p className="text-sm font-semibold text-slate-800">
+                    Connexion requise pour vos rappels personnels
+                  </p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Connectez-vous avec votre compte Google ou votre code d’accès actif afin que
+                    vos rappels soient strictement liés à votre compte et envoyés sur vos appareils.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <form
+                    onSubmit={(e) => void handleCreateReminder(e)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3"
+                  >
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      Programmer un rappel de révision
+                    </h3>
+
+                    <div className="space-y-1">
+                      <label htmlFor="rem-title" className="block text-xs font-medium text-slate-700">
+                        Titre
+                      </label>
+                      <input
+                        id="rem-title"
+                        type="text"
+                        required
+                        maxLength={120}
+                        value={remTitle}
+                        onChange={(e) => setRemTitle(e.target.value)}
+                        placeholder="Ex. Réviser le Droit administratif"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-700 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="rem-body" className="block text-xs font-medium text-slate-700">
+                        Note (optionnel)
+                      </label>
+                      <input
+                        id="rem-body"
+                        type="text"
+                        maxLength={400}
+                        value={remBody}
+                        onChange={(e) => setRemBody(e.target.value)}
+                        placeholder="Ex. Faire 20 QCM chronométrés"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-700 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="rem-datetime" className="block text-xs font-medium text-slate-700">
+                          Date et heure
+                        </label>
+                        <input
+                          id="rem-datetime"
+                          type="datetime-local"
+                          required
+                          value={remDateTime}
+                          onChange={(e) => setRemDateTime(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="rem-recurrence" className="block text-xs font-medium text-slate-700">
+                          Récurrence
+                        </label>
+                        <select
+                          id="rem-recurrence"
+                          value={remRecurrence}
+                          onChange={(e) => setRemRecurrence(e.target.value as ReminderRecurrence)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                        >
+                          <option value="none">Une seule fois</option>
+                          <option value="daily">Tous les jours</option>
+                          <option value="weekly">Toutes les semaines</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={remBusy}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{remBusy ? 'Enregistrement…' : 'Ajouter ce rappel'}</span>
+                    </button>
+
+                    {remMsg && (
+                      <div
+                        role="status"
+                        className={`rounded-lg border px-3 py-2 text-xs ${
+                          remMsg.kind === 'ok'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                            : 'border-rose-200 bg-rose-50 text-rose-800'
+                        }`}
+                      >
+                        {remMsg.text}
+                      </div>
+                    )}
+                  </form>
+
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Mes rappels ({reminders.length})
+                    </h3>
+
+                    {remindersLoading ? (
+                      <p className="py-6 text-center text-xs text-slate-500">Chargement…</p>
+                    ) : reminders.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-xs text-slate-500">
+                        Aucun rappel programmé pour le moment.
+                      </p>
+                    ) : (
+                      reminders.map((rem) => {
+                        const recLabel =
+                          rem.recurrence === 'daily'
+                            ? 'Quotidien'
+                            : rem.recurrence === 'weekly'
+                              ? 'Hebdomadaire'
+                              : '';
+                        return (
+                          <div
+                            key={rem.id}
+                            className={`rounded-xl border p-3 space-y-1.5 ${
+                              rem.completed
+                                ? 'border-slate-200 bg-slate-50 opacity-75'
+                                : rem.notified
+                                  ? 'border-emerald-200 bg-emerald-50/40'
+                                  : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`text-sm font-semibold ${
+                                    rem.completed ? 'line-through text-slate-500' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {rem.title}
+                                </p>
+                                {rem.body && (
+                                  <p className="text-xs text-slate-600">{rem.body}</p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                aria-label="Supprimer ce rappel"
+                                onClick={() => void handleDeleteReminder(rem.id)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <Clock className="h-3 w-3" />
+                                  {formatReminderDate(rem.remindAtIso)}
+                                </span>
+                                {recLabel && (
+                                  <span className="inline-flex items-center gap-1 font-medium text-sky-700">
+                                    <Repeat className="h-3 w-3" />
+                                    {recLabel}
+                                  </span>
+                                )}
+                                <span
+                                  className={`font-semibold ${
+                                    rem.completed
+                                      ? 'text-slate-500'
+                                      : rem.notified
+                                        ? 'text-emerald-700'
+                                        : 'text-amber-700'
+                                  }`}
+                                >
+                                  {rem.completed
+                                    ? 'Terminé'
+                                    : rem.notified
+                                      ? 'Notifié'
+                                      : 'Programmé'}
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleReminderDone(rem)}
+                                className="font-semibold text-sky-700 hover:text-sky-800"
+                              >
+                                {rem.completed ? 'Réactiver' : 'Marquer terminé'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           ) : visibleItems.length === 0 ? (
             <div className="py-16 text-center space-y-2">

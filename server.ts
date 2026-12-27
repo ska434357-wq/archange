@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -11,16 +12,26 @@ import {
   type AiGatewayDeps,
 } from './lib/aiGateway.ts';
 import {
+  appendDispatchLog,
   buildPushStatus,
+  checkTestPushRateLimit,
+  getReminderById,
+  getTodayKeyOuagadougou,
   hashEndpointId,
   listPushSubscriptions,
+  listRemindersForUser,
+  patchPushSubscription,
   removePushSubscriptionById,
+  removeReminderForUser,
   runScheduledDispatch,
   savePushSubscription,
+  saveReminder,
   sendPushBatch,
   validateBroadcastPayload,
   validatePushSubscriptionInput,
+  validateReminderInput,
   verifyAdminCaller,
+  verifyAuthenticatedUser,
   verifyCronOrAdmin,
   type PushAuthDeps,
   type StoredPushSubscription,
@@ -685,6 +696,22 @@ async function startServer() {
       const payload = verifyToken(token);
       return Boolean(payload && payload.role === 'admin');
     },
+    verifyLocalUserBearer: (token: string) => {
+      const payload = verifyToken(token);
+      if (!payload) return null;
+      if (payload.role === 'admin') {
+        return { userId: 'admin_local', label: 'Administrateur' };
+      }
+      const code = String(payload.code || '');
+      const store = loadStore();
+      const rec = store.codes.find((c) => c.code === code);
+      if (!rec || computeDisplayStatus(rec) !== 'active') return null;
+      const hash = crypto.createHash('sha256').update(code).digest('hex').slice(0, 16);
+      return {
+        userId: `saas_${hash}`,
+        label: rec.candidateName || rec.label || 'Abonné',
+      };
+    },
   };
 
   app.get('/api/notifications/status', async (req: Request, res: Response) => {
@@ -698,15 +725,157 @@ async function startServer() {
     }
   });
 
+  app.get('/api/notifications/subscribe', async (req: Request, res: Response) => {
+    try {
+      const user = await verifyAuthenticatedUser(req.headers.authorization, pushAuthDeps);
+      if (!user) {
+        res.status(401).json({ error: 'Connexion requise pour consulter vos rappels.' });
+        return;
+      }
+      const reminders = await listRemindersForUser(user.userId);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, reminders });
+    } catch (err) {
+      console.error('Reminders list error:', err instanceof Error ? err.message : 'unknown');
+      res.status(500).json({ error: 'Impossible de charger vos rappels.' });
+    }
+  });
+
   app.post('/api/notifications/subscribe', async (req: Request, res: Response) => {
     try {
+      const obj = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+
+      if (obj.action === 'snooze') {
+        const endpoint = typeof obj.endpoint === 'string' ? obj.endpoint.trim() : '';
+        if (!endpoint.startsWith('https://')) {
+          res.status(400).json({ error: 'Endpoint invalide.' });
+          return;
+        }
+        const rawMinutes = Number(obj.minutes);
+        const minutes = Number.isFinite(rawMinutes)
+          ? Math.max(15, Math.min(360, Math.floor(rawMinutes)))
+          : 60;
+        const snoozeUntilIso = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+        const updated = await patchPushSubscription(hashEndpointId(endpoint), { snoozeUntilIso });
+        res.json({ ok: true, updated, snoozeUntilIso });
+        return;
+      }
+
+      if (obj.action === 'answered') {
+        const endpoint = typeof obj.endpoint === 'string' ? obj.endpoint.trim() : '';
+        if (!endpoint.startsWith('https://')) {
+          res.status(400).json({ error: 'Endpoint invalide.' });
+          return;
+        }
+        const rawDate = typeof obj.dateKey === 'string' ? obj.dateKey.trim() : '';
+        const dateKey = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawDate)
+          ? rawDate
+          : getTodayKeyOuagadougou();
+        const updated = await patchPushSubscription(hashEndpointId(endpoint), {
+          lastDailyAnsweredDate: dateKey,
+          snoozeUntilIso: '',
+        });
+        res.json({ ok: true, updated, dateKey });
+        return;
+      }
+
+      if (obj.action === 'test') {
+        const parsed = validatePushSubscriptionInput(obj);
+        if (parsed.ok === false) {
+          res.status(400).json({ error: parsed.error });
+          return;
+        }
+        const retrySecs = checkTestPushRateLimit(parsed.data.id);
+        if (retrySecs > 0) {
+          res.status(429).json({
+            error: `Patientez ${retrySecs} secondes avant un nouveau test.`,
+          });
+          return;
+        }
+        const preview =
+          typeof obj.previewBody === 'string' && obj.previewBody.trim()
+            ? obj.previewBody.trim().slice(0, 220)
+            : 'Vos notifications hors application Concours+ fonctionnent parfaitement sur cet appareil !';
+        const result = await sendPushBatch([parsed.data], {
+          title: 'Test · Question du jour Concours+',
+          body: preview,
+          url: '/?open=daily-question',
+          tag: `cp-test-${Date.now()}`,
+          category: 'question_du_jour',
+          renotify: true,
+          actions: [
+            { action: 'answer', title: 'Répondre' },
+            { action: 'snooze', title: 'Dans 1 h' },
+          ],
+        });
+        if (result.error) {
+          res.status(503).json({ error: result.error });
+          return;
+        }
+        res.json({ ok: result.sent > 0, sent: result.sent, failed: result.failed });
+        return;
+      }
+
+      if (obj.action === 'reminder_create') {
+        const user = await verifyAuthenticatedUser(req.headers.authorization, pushAuthDeps);
+        if (!user) {
+          res.status(401).json({ error: 'Connectez-vous pour programmer un rappel.' });
+          return;
+        }
+        const parsedRem = validateReminderInput(obj, user.userId);
+        if (parsedRem.ok === false) {
+          res.status(400).json({ error: parsedRem.error });
+          return;
+        }
+        const saved = await saveReminder(parsedRem.data);
+        res.status(201).json({ ok: true, reminder: saved });
+        return;
+      }
+
+      if (obj.action === 'reminder_complete') {
+        const user = await verifyAuthenticatedUser(req.headers.authorization, pushAuthDeps);
+        if (!user) {
+          res.status(401).json({ error: 'Authentification requise.' });
+          return;
+        }
+        const remId = typeof obj.id === 'string' ? obj.id.trim() : '';
+        const existing = remId ? await getReminderById(remId) : null;
+        if (!existing || existing.userId !== user.userId) {
+          res.status(404).json({ error: 'Rappel introuvable.' });
+          return;
+        }
+        const completed = typeof obj.completed === 'boolean' ? obj.completed : true;
+        const saved = await saveReminder({ ...existing, completed });
+        res.json({ ok: true, reminder: saved });
+        return;
+      }
+
+      if (obj.action === 'reminder_delete') {
+        const user = await verifyAuthenticatedUser(req.headers.authorization, pushAuthDeps);
+        if (!user) {
+          res.status(401).json({ error: 'Authentification requise.' });
+          return;
+        }
+        const remId = typeof obj.id === 'string' ? obj.id.trim() : '';
+        const removed = remId ? await removeReminderForUser(remId, user.userId) : false;
+        res.json({ ok: true, removed });
+        return;
+      }
+
+      const authedUser = await verifyAuthenticatedUser(req.headers.authorization, pushAuthDeps);
       const parsed = validatePushSubscriptionInput(req.body);
       if (parsed.ok === false) {
         res.status(400).json({ error: parsed.error });
         return;
       }
+      if (authedUser) {
+        parsed.data.userId = authedUser.userId;
+        if (!parsed.data.candidateLabel && authedUser.label) {
+          parsed.data.candidateLabel = authedUser.label;
+        }
+      }
       await savePushSubscription(parsed.data);
-      res.json({ ok: true, id: parsed.data.id });
+      res.json({ ok: true, id: parsed.data.id, userId: parsed.data.userId });
     } catch (err) {
       console.error('Push subscribe error:', err instanceof Error ? err.message : 'unknown');
       res.status(500).json({ error: 'Impossible de sauvegarder l’abonnement push.' });
@@ -785,6 +954,19 @@ async function startServer() {
         res.status(503).json({ error: result.error, sent: 0, failed: 0, pruned: 0 });
         return;
       }
+      await appendDispatchLog({
+        id: `send-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        atIso: new Date().toISOString(),
+        dateKey: getTodayKeyOuagadougou(),
+        hourGmt: new Date().getUTCHours(),
+        mode: category,
+        trigger: 'admin',
+        targeted: targets.length,
+        sent: result.sent,
+        failed: result.failed,
+        pruned: result.pruned,
+        previewTitle: parsedPayload.data.title.slice(0, 120),
+      });
       res.json({ ok: true, targeted: targets.length, ...result });
     } catch (err) {
       console.error('Push send error:', err instanceof Error ? err.message : 'unknown');
@@ -799,19 +981,25 @@ async function startServer() {
       return;
     }
     try {
-      const caller = await verifyCronOrAdmin(req.headers.authorization, pushAuthDeps);
+      const caller = await verifyCronOrAdmin(
+        req.headers.authorization,
+        req.headers['x-cron-secret'],
+        pushAuthDeps
+      );
       if (!caller) {
-        res.status(401).json({ error: 'Secret Cron ou session administrateur requis.' });
+        res.status(401).json({ error: 'En-tête x-cron-secret ou session administrateur requis.' });
         return;
       }
       const rawMode = String(req.query.mode || 'auto');
       const mode =
+        rawMode === 'hourly' ||
+        rawMode === 'reminders' ||
         rawMode === 'question_du_jour' ||
         rawMode === 'defi_quotidien' ||
         rawMode === 'rappel'
           ? rawMode
           : 'auto';
-      const result = await runScheduledDispatch({ mode });
+      const result = await runScheduledDispatch({ mode, trigger: caller });
       res.json({ ok: result.vapidConfigured, trigger: caller, ...result });
     } catch (err) {
       console.error('Push dispatch error:', err instanceof Error ? err.message : 'unknown');

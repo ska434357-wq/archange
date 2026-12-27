@@ -1,0 +1,67 @@
+name: Dispatch Web Push Concours+
+
+on:
+  schedule:
+    # GitHub Actions autorise un intervalle minimal de 5 minutes.
+    # Pour un déclenchement EXACT chaque minute (* * * * *), utilisez cron-job.org gratuit
+    # pointant sur POST https://<votre-domaine>/api/notifications/dispatch?mode=reminders
+    # avec l'en-tête HTTP : x-cron-secret: <votre CRON_SECRET>.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Mode de dispatch (reminders, hourly, question_du_jour, defi_quotidien, rappel)'
+        required: false
+        default: 'reminders'
+        type: choice
+        options:
+          - reminders
+          - hourly
+          - question_du_jour
+          - defi_quotidien
+          - rappel
+
+permissions:
+  contents: read
+
+concurrency:
+  group: concours-plus-push-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Envoyer les rappels échus et notifications programmées
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Appeler l'endpoint de dispatch avec x-cron-secret
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          INPUT_MODE: ${{ github.event.inputs.mode || 'reminders' }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::notice::Secrets APP_URL ou CRON_SECRET non configurés dans Settings > Secrets and variables > Actions."
+            exit 0
+          fi
+          BASE_URL="${APP_URL%/}"
+          # À la minute 00 de chaque heure (06h-21h GMT), lance le mode hourly (qui inclut aussi les rappels échus)
+          MINUTE=$(date -u +%M)
+          HOUR=$(date -u +%H)
+          MODE="$INPUT_MODE"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$MINUTE" -lt 5 ] && [ "$HOUR" -ge 6 ] && [ "$HOUR" -le 21 ]; then
+            MODE="hourly"
+          fi
+          echo "Appel POST ${BASE_URL}/api/notifications/dispatch?mode=${MODE}"
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "${BASE_URL}/api/notifications/dispatch?mode=${MODE}" \
+            -H "x-cron-secret: ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
+            --max-time 60)
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          echo "Statut HTTP: $HTTP_CODE"
+          echo "Réponse: $BODY"
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::error::Échec du dispatch push (HTTP $HTTP_CODE)"
+            exit 1
+          fi

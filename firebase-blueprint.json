@@ -777,6 +777,25 @@
         "challengeDurationMinutes": {
           "type": "integer"
         },
+        "dailyQuestionPreview": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "dailyQuestionSubject": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "pushTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pushBody": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "pushSendHourGmt": {
+          "type": "integer"
+        },
         "updatedBy": {
           "type": "string",
           "minLength": 1,
@@ -874,6 +893,12 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-:]+$"
+        },
         "endpoint": {
           "type": "string",
           "minLength": 12,
@@ -895,6 +920,24 @@
         "reminderHourGmt": {
           "type": "integer"
         },
+        "followUpEnabled": {
+          "type": "boolean"
+        },
+        "followUpHourGmt": {
+          "type": "integer"
+        },
+        "activeDays": {
+          "type": "array",
+          "description": "Bounded list of weekday numbers 0..6 (max 7)."
+        },
+        "lastDailyAnsweredDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "snoozeUntilIso": {
+          "type": "string",
+          "maxLength": 40
+        },
         "candidateLabel": {
           "type": "string",
           "maxLength": 80
@@ -911,12 +954,93 @@
       },
       "required": [
         "id",
+        "userId",
         "endpoint",
         "p256dh",
         "auth",
         "topics",
         "reminderHourGmt",
         "candidateLabel",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "ScheduledReminder": {
+      "title": "ScheduledReminder",
+      "description": "Personal scheduled revision reminder belonging strictly to one user, dispatched via Web Push when due.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "remindAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "recurrence": {
+          "type": "string",
+          "enum": ["none", "daily", "weekly"]
+        },
+        "notified": {
+          "type": "boolean"
+        },
+        "notifiedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "body",
+        "remindAtIso",
+        "recurrence",
+        "notified",
+        "notifiedAtIso",
+        "completed",
+        "url",
+        "createdAtIso",
         "updatedAtIso",
         "updatedAt"
       ]
@@ -1012,7 +1136,11 @@
     },
     "/push_subscriptions/{subId}": {
       "schema": { "$ref": "#/entities/PushSubscription" },
-      "description": "Web Push endpoint mirror keyed by SHA-256 endpoint hash. Listable/readable/deletable only by admin; create/update restricted to matching endpoint."
+      "description": "Web Push subscriptions keyed by SHA-256 endpoint hash (unique endpoint). Each user can only read/write their own rows; admins can audit/broadcast."
+    },
+    "/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/ScheduledReminder" },
+      "description": "Personal scheduled revision reminders owned strictly by userId, dispatched by Web Push when due."
     },
     "/cg_config/{docId}": {
       "schema": { "$ref": "#/entities/CgPublicationConfig" },

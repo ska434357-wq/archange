@@ -526,7 +526,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'dateKey', 'dailyQuestionId', 'dailyQuestionNote', 'challengeTitle',
           'challengeQuestionIds', 'challengeDurationMinutes', 'updatedBy',
-          'updatedAtIso', 'updatedAt'
+          'updatedAtIso', 'updatedAt',
+          'dailyQuestionPreview', 'dailyQuestionSubject',
+          'pushTitle', 'pushBody', 'pushSendHourGmt'
         ])
         && data.dateKey is string
         && data.dateKey == dateKey
@@ -543,6 +545,11 @@ service cloud.firestore {
         && data.challengeDurationMinutes is int
         && data.challengeDurationMinutes >= 3
         && data.challengeDurationMinutes <= 30
+        && (!('dailyQuestionPreview' in data) || (data.dailyQuestionPreview is string && data.dailyQuestionPreview.size() <= 240))
+        && (!('dailyQuestionSubject' in data) || (data.dailyQuestionSubject is string && data.dailyQuestionSubject.size() <= 60))
+        && (!('pushTitle' in data) || (data.pushTitle is string && data.pushTitle.size() <= 120))
+        && (!('pushBody' in data) || (data.pushBody is string && data.pushBody.size() <= 300))
+        && (!('pushSendHourGmt' in data) || (data.pushSendHourGmt is int && data.pushSendHourGmt >= -1 && data.pushSendHourGmt <= 23))
         && data.updatedBy is string
         && data.updatedBy.size() >= 1
         && data.updatedBy.size() <= 128
@@ -594,16 +601,21 @@ service cloud.firestore {
 
     function isValidPushSubscription(data, subId) {
       return data.keys().hasAll([
-          'id', 'endpoint', 'p256dh', 'auth', 'topics',
+          'id', 'userId', 'endpoint', 'p256dh', 'auth', 'topics',
           'reminderHourGmt', 'candidateLabel', 'updatedAtIso', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'endpoint', 'p256dh', 'auth', 'topics',
-          'reminderHourGmt', 'candidateLabel', 'updatedAtIso', 'updatedAt'
+          'id', 'userId', 'endpoint', 'p256dh', 'auth', 'topics',
+          'reminderHourGmt', 'candidateLabel', 'updatedAtIso', 'updatedAt',
+          'followUpEnabled', 'followUpHourGmt', 'activeDays',
+          'lastDailyAnsweredDate', 'snoozeUntilIso'
         ])
         && data.id is string
         && data.id == subId
         && isValidSubId(data.id)
+        && data.userId is string
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
         && data.endpoint is string
         && data.endpoint.size() >= 12
         && data.endpoint.size() <= 600
@@ -620,8 +632,55 @@ service cloud.firestore {
         && data.reminderHourGmt is int
         && data.reminderHourGmt >= 0
         && data.reminderHourGmt <= 23
+        && (!('followUpEnabled' in data) || data.followUpEnabled is bool)
+        && (!('followUpHourGmt' in data) || (data.followUpHourGmt is int && data.followUpHourGmt >= 0 && data.followUpHourGmt <= 23))
+        && (!('activeDays' in data) || (data.activeDays is list && data.activeDays.size() <= 7 && (data.activeDays.size() == 0 || (data.activeDays[0] is int && data.activeDays[0] >= 0 && data.activeDays[0] <= 6))))
+        && (!('lastDailyAnsweredDate' in data) || (data.lastDailyAnsweredDate is string && (data.lastDailyAnsweredDate == '' || isValidDateKey(data.lastDailyAnsweredDate))))
+        && (!('snoozeUntilIso' in data) || (data.snoozeUntilIso is string && data.snoozeUntilIso.size() <= 40))
         && data.candidateLabel is string
         && data.candidateLabel.size() <= 80
+        && data.updatedAtIso is string
+        && data.updatedAtIso.size() >= 10
+        && data.updatedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScheduledReminder(data, reminderId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'body', 'remindAtIso',
+          'recurrence', 'notified', 'notifiedAtIso', 'completed',
+          'url', 'createdAtIso', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'title', 'body', 'remindAtIso',
+          'recurrence', 'notified', 'notifiedAtIso', 'completed',
+          'url', 'createdAtIso', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == reminderId
+        && isValidId(data.id)
+        && data.userId is string
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 120
+        && data.body is string
+        && data.body.size() <= 400
+        && data.remindAtIso is string
+        && data.remindAtIso.size() >= 10
+        && data.remindAtIso.size() <= 40
+        && data.recurrence in ['none', 'daily', 'weekly']
+        && data.notified is bool
+        && data.notifiedAtIso is string
+        && data.notifiedAtIso.size() <= 40
+        && data.completed is bool
+        && data.url is string
+        && data.url.size() <= 200
+        && (data.url == '' || data.url.matches('^/.*'))
+        && data.createdAtIso is string
+        && data.createdAtIso.size() >= 10
+        && data.createdAtIso.size() <= 40
         && data.updatedAtIso is string
         && data.updatedAtIso.size() >= 10
         && data.updatedAtIso.size() <= 40
@@ -948,7 +1007,9 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'dailyQuestionId', 'dailyQuestionNote', 'challengeTitle',
           'challengeQuestionIds', 'challengeDurationMinutes', 'updatedBy',
-          'updatedAtIso', 'updatedAt'
+          'updatedAtIso', 'updatedAt',
+          'dailyQuestionPreview', 'dailyQuestionSubject',
+          'pushTitle', 'pushBody', 'pushSendHourGmt'
         ]);
       allow delete: if isAdmin() && isValidDateKey(dateKey);
     }
@@ -975,21 +1036,54 @@ service cloud.firestore {
     }
 
     match /push_subscriptions/{subId} {
-      allow get: if isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidSubId(subId)
+      // Chaque utilisateur ne voit et ne modifie que ses propres abonnements; l'admin peut auditer/diffuser
+      allow get: if isValidSubId(subId) && (isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidSubId(subId)
         && isValidPushSubscription(incoming(), subId)
+        && incoming().userId == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow update: if isValidSubId(subId)
+      allow update: if isSignedIn()
+        && isValidSubId(subId)
         && isValidPushSubscription(incoming(), subId)
+        && 'userId' in existing()
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
         && incoming().id == existing().id
         && incoming().endpoint == existing().endpoint
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'p256dh', 'auth', 'topics', 'reminderHourGmt', 'candidateLabel',
-          'updatedAtIso', 'updatedAt'
+          'updatedAtIso', 'updatedAt',
+          'followUpEnabled', 'followUpHourGmt', 'activeDays',
+          'lastDailyAnsweredDate', 'snoozeUntilIso'
         ]);
-      allow delete: if isAdmin();
+      allow delete: if isValidSubId(subId) && (isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid));
+    }
+
+    match /reminders/{reminderId} {
+      // Rappels programmés personnels : strictement privés à leur propriétaire (userId)
+      allow get: if isValidId(reminderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(reminderId)
+        && isValidScheduledReminder(incoming(), reminderId)
+        && incoming().userId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(reminderId)
+        && isValidScheduledReminder(incoming(), reminderId)
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().id == existing().id
+        && incoming().createdAtIso == existing().createdAtIso
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'body', 'remindAtIso', 'recurrence', 'notified',
+          'notifiedAtIso', 'completed', 'url', 'updatedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reminderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
 
     match /cg_config/{docId} {

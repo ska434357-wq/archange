@@ -49,6 +49,7 @@ import {
   loadDailyQuestionStatus,
   loadReadNotificationIds,
   loadUserNotificationPreferences,
+  markDailyQuestionAnsweredForPush,
   saveDailyChallengeStatus,
   saveDailyQuestionStatus,
   saveReadNotificationIds,
@@ -591,6 +592,7 @@ export default function App() {
     };
     saveDailyQuestionStatus(status);
     setDailyQuestionStatus(status);
+    void markDailyQuestionAnsweredForPush(todayKey);
     handleRecordSingleOutcome(question.id, correct);
   };
 
@@ -1428,6 +1430,8 @@ export default function App() {
         candidateLabel={
           saasSession?.license.candidateName || user?.displayName || ''
         }
+        saasToken={saasSession?.token || null}
+        isGoogleSignedIn={Boolean(user)}
         onMarkRead={handleMarkNotifRead}
         onMarkAllRead={handleMarkAllNotifsRead}
         onUpdatePrefs={handleUpdateNotifPrefs}

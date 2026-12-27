@@ -1,5 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
@@ -111,28 +110,54 @@ if (!rootEl) {
   }
 }
 
-if (import.meta.env.DEV) {
-  // Self-heal browsers that previously cached the old dev-sw.js
-  void clearServiceWorkersAndCaches().then((removedAny) => {
-    if (!removedAny) return;
-    try {
-      if (!sessionStorage.getItem(DEV_SW_CLEANUP_FLAG)) {
-        sessionStorage.setItem(DEV_SW_CLEANUP_FLAG, '1');
-        window.location.reload();
-      }
-    } catch {
-      // Ignore sessionStorage restrictions
-    }
-  });
-} else {
-  try {
-    registerSW({
-      immediate: true,
-      onRegisterError: (error) => {
-        console.warn('Service worker registration skipped:', error);
-      },
-    });
-  } catch {
-    // Keep app functional even if SW registration fails in restricted contexts
+// Enregistre le Service Worker Web Push (/sw.js) au chargement de l'application
+// Uniquement en contexte sécurisé (HTTPS obligatoire, ou localhost en développement)
+function registerPushServiceWorker(): void {
+  if (!('serviceWorker' in navigator)) return;
+  if (!window.isSecureContext) {
+    console.warn('Service Worker ignoré : HTTPS obligatoire pour Web Push.');
+    return;
+  }
+
+  const startRegistration = () => {
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/' })
+      .catch((error) => {
+        console.warn('Enregistrement de /sw.js ignoré :', error);
+      });
+  };
+
+  if (document.readyState === 'complete') {
+    startRegistration();
+  } else {
+    window.addEventListener('load', startRegistration, { once: true });
   }
 }
+
+if (import.meta.env.DEV) {
+  // Nettoie uniquement d'anciens caches Workbox/vite-pwa obsolètes en dev sans bloquer /sw.js
+  if ('caches' in window) {
+    void caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (key) =>
+                key.includes('workbox') ||
+                key.includes('precache') ||
+                key.includes('vite-pwa')
+            )
+            .map((key) => caches.delete(key))
+        )
+      )
+      .catch(() => undefined);
+  }
+  try {
+    sessionStorage.removeItem(DEV_SW_CLEANUP_FLAG);
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+}
+
+registerPushServiceWorker();

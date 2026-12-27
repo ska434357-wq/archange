@@ -19,22 +19,28 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    const caller = await verifyCronOrAdmin(req.headers.authorization);
+    // Protégé par le secret partagé via l'en-tête "x-cron-secret" (ou Bearer / session admin)
+    const caller = await verifyCronOrAdmin(
+      req.headers.authorization,
+      req.headers['x-cron-secret']
+    );
     if (!caller) {
-      sendJson(res, 401, { error: 'Secret Cron ou session administrateur requis.' });
+      sendJson(res, 401, { error: 'En-tête x-cron-secret ou session administrateur requis.' });
       return;
     }
 
     const reqUrl = new URL(req.url || '/api/notifications/dispatch', 'http://localhost');
     const rawMode = reqUrl.searchParams.get('mode') || 'auto';
     const mode =
+      rawMode === 'hourly' ||
+      rawMode === 'reminders' ||
       rawMode === 'question_du_jour' ||
       rawMode === 'defi_quotidien' ||
       rawMode === 'rappel'
         ? rawMode
         : 'auto';
 
-    const result = await runScheduledDispatch({ mode });
+    const result = await runScheduledDispatch({ mode, trigger: caller });
     sendJson(res, 200, {
       ok: result.vapidConfigured,
       trigger: caller,

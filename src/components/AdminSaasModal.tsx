@@ -7,6 +7,8 @@ import {
   Clock,
   Cloud,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   LogIn,
@@ -88,12 +90,22 @@ export function AdminSaasModal({
   const [fbUser, setFbUser] = useState<User | null>(() => auth.currentUser);
   const [apiAvailable, setApiAvailable] = useState<boolean>(false);
   const [apiNeedsSetup, setApiNeedsSetup] = useState<boolean>(false);
+  const [apiEnvConfigured, setApiEnvConfigured] = useState<boolean>(false);
   const [cloudNeedsSetup, setCloudNeedsSetup] = useState<boolean>(false);
+  const [cloudStatusError, setCloudStatusError] = useState<string | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
 
   // PIN auth state
   const [pinInput, setPinInput] = useState('');
   const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [resetPinMode, setResetPinMode] = useState(false);
+  const [showHeaderPinChange, setShowHeaderPinChange] = useState(false);
+  const [newCloudPin, setNewCloudPin] = useState('');
+  const [confirmNewCloudPin, setConfirmNewCloudPin] = useState('');
+  const [pinChangeLoading, setPinChangeLoading] = useState(false);
+  const [pinChangeError, setPinChangeError] = useState<string | null>(null);
+  const [pinChangeSuccess, setPinChangeSuccess] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [cloudFailures, setCloudFailures] = useState(0);
@@ -142,14 +154,28 @@ export function AdminSaasModal({
   const refreshAuthGateStatus = useCallback(async () => {
     setStatusLoading(true);
     setAuthError(null);
+    setCloudStatusError(null);
     try {
       const api = await probeApiBackend();
       setApiAvailable(api.available);
       setApiNeedsSetup(api.needsSetup);
+      setApiEnvConfigured(api.envConfigured);
 
       if (isFirebaseAdminSignedIn()) {
-        const cloudStatus = await getCloudAdminPinStatus();
-        setCloudNeedsSetup(cloudStatus.needsSetup);
+        try {
+          const cloudStatus = await getCloudAdminPinStatus();
+          setCloudNeedsSetup(cloudStatus.needsSetup);
+        } catch (err) {
+          const rawMsg = err instanceof Error ? err.message : '';
+          setCloudNeedsSetup(false);
+          setCloudStatusError(
+            rawMsg.includes('permission-denied')
+              ? "Accès refusé à la configuration Cloud. Vérifiez votre compte Google administrateur."
+              : 'Impossible de lire la configuration PIN Cloud Firestore. Vérifiez votre connexion.'
+          );
+        }
+      } else {
+        setCloudNeedsSetup(false);
       }
     } catch {
       setAuthError('Impossible de vérifier la configuration administrateur.');
@@ -199,7 +225,19 @@ export function AdminSaasModal({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setPinInput('');
+      setConfirmPinInput('');
+      setShowPin(false);
+      setResetPinMode(false);
+      setShowHeaderPinChange(false);
+      setNewCloudPin('');
+      setConfirmNewCloudPin('');
+      setPinChangeError(null);
+      setPinChangeSuccess(null);
+      setAuthError(null);
+      return;
+    }
     setAdminTab(initialTab);
     if (!adminToken) {
       void refreshAuthGateStatus();
@@ -250,7 +288,7 @@ export function AdminSaasModal({
     }
   };
 
-  const activeNeedsSetup = isCloudAdmin ? cloudNeedsSetup : apiNeedsSetup;
+  const activeNeedsSetup = isCloudAdmin ? cloudNeedsSetup || resetPinMode : apiNeedsSetup;
   const mustSignInGoogleFirst = !isCloudAdmin && !apiAvailable;
 
   const handleClaimOrLogin = async (e: FormEvent) => {
@@ -262,8 +300,10 @@ export function AdminSaasModal({
     }
 
     if (activeNeedsSetup) {
-      if (cleanedPin.length < 4) {
-        setAuthError('Le code PIN doit contenir au moins 4 caractères.');
+      if (!/^[a-zA-Z0-9]{4,12}$/.test(cleanedPin)) {
+        setAuthError(
+          'Le code PIN doit contenir entre 4 et 12 caractères alphanumériques (sans espaces).'
+        );
         return;
       }
       if (cleanedPin !== confirmPinInput.trim()) {
@@ -277,18 +317,22 @@ export function AdminSaasModal({
 
     try {
       if (isCloudAdmin) {
-        if (cloudLockedUntil > Date.now()) {
+        if (!resetPinMode && !cloudNeedsSetup && cloudLockedUntil > Date.now()) {
           const secs = Math.ceil((cloudLockedUntil - Date.now()) / 1000);
           setAuthError(`Trop de tentatives. Réessayez dans ${secs} secondes.`);
           return;
         }
 
-        if (cloudNeedsSetup) {
+        if (cloudNeedsSetup || resetPinMode) {
           await claimCloudAdminPin(cleanedPin);
           setCloudNeedsSetup(false);
+          setResetPinMode(false);
+          setCloudStatusError(null);
           setPinInput('');
           setConfirmPinInput('');
+          setShowPin(false);
           setCloudFailures(0);
+          setCloudLockedUntil(0);
           onSetAdminToken(CLOUD_ADMIN_TOKEN);
           return;
         }
@@ -300,13 +344,17 @@ export function AdminSaasModal({
           if (nextFailures >= 8) {
             setCloudLockedUntil(Date.now() + 5 * 60 * 1000);
           }
-          setAuthError('Code PIN incorrect.');
+          setAuthError(
+            'Code PIN Cloud incorrect. Vérifiez la saisie ou cliquez sur « PIN oublié ? Réinitialiser » ci-dessous.'
+          );
           return;
         }
 
         setPinInput('');
         setConfirmPinInput('');
+        setShowPin(false);
         setCloudFailures(0);
+        setCloudLockedUntil(0);
         onSetAdminToken(CLOUD_ADMIN_TOKEN);
         return;
       }
@@ -332,21 +380,69 @@ export function AdminSaasModal({
 
       const data = (await res.json()) as { token?: string; error?: string };
       if (!res.ok || !data.token) {
-        setAuthError(data.error || 'Code PIN refusé.');
+        if (res.status === 401 && apiEnvConfigured) {
+          setAuthError(
+            "Code PIN incorrect. Cet aperçu vérifie actuellement la variable serveur SAAS_ADMIN_PIN (différente du PIN Cloud). Vous pouvez aussi vous connecter avec Google Admin ci-dessous."
+          );
+        } else {
+          setAuthError(data.error || 'Code PIN refusé.');
+        }
         return;
       }
 
       setPinInput('');
       setConfirmPinInput('');
+      setShowPin(false);
       onSetAdminToken(data.token);
     } catch (err) {
-      setAuthError(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Erreur lors de la vérification du code PIN.'
-      );
+      const msg = err instanceof Error ? err.message : '';
+      if (isCloudAdmin && msg.includes('non encore initialisé')) {
+        setCloudNeedsSetup(true);
+        setCloudStatusError(null);
+        setAuthError(
+          'Aucun code PIN Cloud valide n’est enregistré. Définissez un nouveau code PIN ci-dessous.'
+        );
+        return;
+      }
+      setAuthError(msg || 'Erreur lors de la vérification du code PIN.');
     } finally {
       setAuthLoading(false);
+    }
+  };
+
+  const handleHeaderPinChange = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = newCloudPin.trim();
+    if (!/^[a-zA-Z0-9]{4,12}$/.test(cleaned)) {
+      setPinChangeError(
+        'Le nouveau PIN doit contenir entre 4 et 12 caractères alphanumériques (sans espaces).'
+      );
+      return;
+    }
+    if (cleaned !== confirmNewCloudPin.trim()) {
+      setPinChangeError('Les deux saisies du nouveau code PIN ne correspondent pas.');
+      return;
+    }
+    setPinChangeLoading(true);
+    setPinChangeError(null);
+    setPinChangeSuccess(null);
+    try {
+      await claimCloudAdminPin(cleaned);
+      setNewCloudPin('');
+      setConfirmNewCloudPin('');
+      setPinChangeSuccess('Code PIN Cloud mis à jour avec succès.');
+      window.setTimeout(() => {
+        setPinChangeSuccess(null);
+        setShowHeaderPinChange(false);
+      }, 2000);
+    } catch (err) {
+      setPinChangeError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Impossible de mettre à jour le code PIN.'
+      );
+    } finally {
+      setPinChangeLoading(false);
     }
   };
 
@@ -489,18 +585,24 @@ export function AdminSaasModal({
                 >
                   {mustSignInGoogleFirst
                     ? 'Accès Administrateur Cloud'
-                    : activeNeedsSetup
-                      ? 'Configuration PIN Administrateur'
-                      : 'Tableau de bord SaaS'}
+                    : resetPinMode
+                      ? 'Réinitialiser le code PIN'
+                      : activeNeedsSetup
+                        ? 'Configuration PIN Administrateur'
+                        : 'Tableau de bord SaaS'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {isCloudAdmin
-                    ? 'Mode Cloud persistant activé'
+                    ? resetPinMode
+                      ? 'Compte Google vérifié · Choisissez un nouveau PIN Cloud'
+                      : 'Mode Cloud Firestore (akericsankara2@gmail.com)'
                     : mustSignInGoogleFirst
                       ? 'Connexion Google requise sur cet hébergement'
                       : activeNeedsSetup
                         ? 'Première ouverture : définissez votre code PIN secret'
-                        : 'Accès protégé par code PIN'}
+                        : apiEnvConfigured
+                          ? 'Mode serveur · Vérification via SAAS_ADMIN_PIN'
+                          : 'Mode serveur local · Accès protégé par code PIN'}
                 </p>
               </div>
             </div>
@@ -570,19 +672,71 @@ export function AdminSaasModal({
             </div>
           ) : (
             <form onSubmit={(e) => void handleClaimOrLogin(e)} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="saas-admin-pin"
-                  className="block text-sm font-semibold text-slate-800"
+              {isWrongGoogleAccount && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
                 >
-                  {activeNeedsSetup
-                    ? 'Définir le code PIN administrateur'
-                    : 'Code PIN administrateur'}
-                </label>
+                  Connecté avec <strong>{fbUser?.email}</strong>, qui n'est pas le compte
+                  administrateur Cloud autorisé.
+                </div>
+              )}
+
+              {!isCloudAdmin && apiEnvConfigured && !activeNeedsSetup && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs leading-relaxed text-sky-900">
+                  Cet environnement vérifie la variable serveur{' '}
+                  <strong className="font-mono">SAAS_ADMIN_PIN</strong>. Si vous utilisez
+                  votre code PIN Cloud (ou devez le réinitialiser), connectez-vous via
+                  Google Admin ci-dessous.
+                </div>
+              )}
+
+              {isCloudAdmin && cloudStatusError && !resetPinMode && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                >
+                  {cloudStatusError}
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="saas-admin-pin"
+                    className="block text-sm font-semibold text-slate-800"
+                  >
+                    {resetPinMode
+                      ? 'Nouveau code PIN Cloud'
+                      : activeNeedsSetup
+                        ? 'Définir le code PIN administrateur'
+                        : 'Code PIN administrateur'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPin((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    {showPin ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        <span>Masquer</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Afficher</span>
+                      </>
+                    )}
+                  </button>
+                </div>
                 <input
                   id="saas-admin-pin"
-                  type="password"
-                  inputMode="numeric"
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="text"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   autoFocus
                   autoComplete="off"
                   value={pinInput}
@@ -591,8 +745,13 @@ export function AdminSaasModal({
                     if (authError) setAuthError(null);
                   }}
                   placeholder="••••••"
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-center font-mono text-lg tracking-[0.35em] text-slate-950 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-center font-mono text-lg tracking-[0.25em] text-slate-950 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
                 />
+                {activeNeedsSetup && (
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    4 à 12 caractères alphanumériques (lettres et/ou chiffres, sans espaces).
+                  </p>
+                )}
               </div>
 
               {activeNeedsSetup && (
@@ -605,8 +764,11 @@ export function AdminSaasModal({
                   </label>
                   <input
                     id="saas-admin-pin-confirm"
-                    type="password"
-                    inputMode="numeric"
+                    type={showPin ? 'text' : 'password'}
+                    inputMode="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     autoComplete="off"
                     value={confirmPinInput}
                     onChange={(e) => {
@@ -614,7 +776,7 @@ export function AdminSaasModal({
                       if (authError) setAuthError(null);
                     }}
                     placeholder="••••••"
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-center font-mono text-lg tracking-[0.35em] text-slate-950 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-center font-mono text-lg tracking-[0.25em] text-slate-950 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
                   />
                 </div>
               )}
@@ -631,10 +793,19 @@ export function AdminSaasModal({
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => {
+                    if (resetPinMode) {
+                      setResetPinMode(false);
+                      setPinInput('');
+                      setConfirmPinInput('');
+                      setAuthError(null);
+                    } else {
+                      onClose();
+                    }
+                  }}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  Annuler
+                  {resetPinMode ? 'Retour' : 'Annuler'}
                 </button>
                 <button
                   type="submit"
@@ -645,12 +816,41 @@ export function AdminSaasModal({
                   <span>
                     {authLoading
                       ? 'Vérification…'
-                      : activeNeedsSetup
-                        ? 'Enregistrer et ouvrir'
-                        : 'Déverrouiller'}
+                      : resetPinMode
+                        ? 'Enregistrer le nouveau PIN'
+                        : activeNeedsSetup
+                          ? 'Enregistrer et ouvrir'
+                          : 'Déverrouiller'}
                   </span>
                 </button>
               </div>
+
+              {isCloudAdmin && !activeNeedsSetup && (
+                <div className="border-t border-slate-200 pt-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPinMode(true);
+                      setPinInput('');
+                      setConfirmPinInput('');
+                      setAuthError(null);
+                    }}
+                    className="text-xs font-semibold text-sky-700 hover:text-sky-900 hover:underline"
+                  >
+                    PIN oublié ? Réinitialiser le code PIN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void signOutUser();
+                      setAuthError(null);
+                    }}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    Déconnexion Google
+                  </button>
+                </div>
+              )}
 
               {!isCloudAdmin && (
                 <div className="border-t border-slate-200 pt-3">
@@ -661,7 +861,11 @@ export function AdminSaasModal({
                     className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
                   >
                     <Cloud className="h-3.5 w-3.5 text-sky-700" />
-                    <span>Synchroniser / Déverrouiller via Google Admin (Cloud)</span>
+                    <span>
+                      {isWrongGoogleAccount
+                        ? 'Changer vers le compte Google Admin'
+                        : 'Utiliser / Réinitialiser le PIN via Google Admin (Cloud)'}
+                    </span>
                   </button>
                 </div>
               )}
@@ -714,11 +918,26 @@ export function AdminSaasModal({
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingCodes ? 'animate-spin' : ''}`} />
                 <span>Actualiser</span>
               </button>
+              {isCloudModeActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHeaderPinChange((prev) => !prev);
+                    setPinChangeError(null);
+                    setPinChangeSuccess(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Changer le PIN</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   onSetAdminToken(null);
                   setNewlyCreated([]);
+                  setShowHeaderPinChange(false);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
@@ -735,6 +954,93 @@ export function AdminSaasModal({
               </button>
             </div>
           </header>
+
+          {showHeaderPinChange && isCloudModeActive && (
+            <form
+              onSubmit={(e) => void handleHeaderPinChange(e)}
+              className="flex flex-col gap-3 border-b border-sky-200 bg-sky-50/70 px-5 py-3.5 sm:flex-row sm:items-end sm:px-6"
+            >
+              <div className="flex-1">
+                <label
+                  htmlFor="saas-header-new-pin"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Nouveau code PIN Cloud (4–12 alphanum.)
+                </label>
+                <input
+                  id="saas-header-new-pin"
+                  type="password"
+                  inputMode="text"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={newCloudPin}
+                  onChange={(e) => {
+                    setNewCloudPin(e.target.value);
+                    if (pinChangeError) setPinChangeError(null);
+                  }}
+                  placeholder="Nouveau PIN"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-950 focus:border-sky-700 focus:outline-none"
+                />
+              </div>
+              <div className="flex-1">
+                <label
+                  htmlFor="saas-header-confirm-pin"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Confirmer le nouveau PIN
+                </label>
+                <input
+                  id="saas-header-confirm-pin"
+                  type="password"
+                  inputMode="text"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={confirmNewCloudPin}
+                  onChange={(e) => {
+                    setConfirmNewCloudPin(e.target.value);
+                    if (pinChangeError) setPinChangeError(null);
+                  }}
+                  placeholder="Confirmer"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-950 focus:border-sky-700 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={pinChangeLoading}
+                  className="rounded-lg bg-sky-700 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+                >
+                  {pinChangeLoading ? 'Mise à jour…' : 'Enregistrer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHeaderPinChange(false);
+                    setNewCloudPin('');
+                    setConfirmNewCloudPin('');
+                    setPinChangeError(null);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Fermer
+                </button>
+              </div>
+              {pinChangeError && (
+                <p role="alert" className="text-xs font-medium text-rose-700 sm:ml-2">
+                  {pinChangeError}
+                </p>
+              )}
+              {pinChangeSuccess && (
+                <p className="text-xs font-medium text-emerald-700 sm:ml-2">
+                  {pinChangeSuccess}
+                </p>
+              )}
+            </form>
+          )}
 
           {/* Console Primary Tab Switcher */}
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-2.5 sm:px-6">

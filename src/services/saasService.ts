@@ -101,7 +101,24 @@ function constantTimeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function isValidEvenHex(value: unknown, minLength: number): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= minLength &&
+    value.length % 2 === 0 &&
+    /^[0-9a-fA-F]+$/.test(value)
+  );
+}
+
 async function derivePinHashPbkdf2(pin: string, saltHex: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error(
+      'Votre navigateur ne prend pas en charge le chiffrement sécurisé requis (HTTPS requis).'
+    );
+  }
+  if (!isValidEvenHex(saltHex, 16)) {
+    throw new Error('Configuration du code PIN invalide.');
+  }
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
@@ -163,7 +180,13 @@ export async function getCloudAdminPinStatus(): Promise<{ needsSetup: boolean }>
   const path = 'saas_admin/pin_config';
   try {
     const snap = await getDoc(doc(db, 'saas_admin', 'pin_config'));
-    return { needsSetup: !snap.exists() };
+    if (!snap.exists()) {
+      return { needsSetup: true };
+    }
+    const data = snap.data() as { pinSalt?: unknown; pinHash?: unknown };
+    const hasValidConfig =
+      isValidEvenHex(data.pinSalt, 16) && isValidEvenHex(data.pinHash, 32);
+    return { needsSetup: !hasValidConfig };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -210,8 +233,10 @@ export async function verifyCloudAdminPin(pin: string): Promise<boolean> {
     if (!snap.exists()) {
       throw new Error('PIN administrateur non encore initialisé.');
     }
-    const data = snap.data() as { pinSalt?: string; pinHash?: string };
-    if (!data.pinSalt || !data.pinHash) return false;
+    const data = snap.data() as { pinSalt?: unknown; pinHash?: unknown };
+    if (!isValidEvenHex(data.pinSalt, 16) || !isValidEvenHex(data.pinHash, 32)) {
+      throw new Error('PIN administrateur non encore initialisé.');
+    }
     const derived = await derivePinHashPbkdf2(clean, data.pinSalt);
     return constantTimeEqualHex(derived, data.pinHash);
   } catch (error) {
